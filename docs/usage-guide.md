@@ -14,6 +14,7 @@ integrations, and framework-specific sections state so in their headings.
 - [4. Transactions](#4-transactions)
 - [5. Loading Associations](#5-loading-associations)
 - [6. Detecting Blocking Calls](#6-detecting-blocking-calls)
+- [7. Observability (Spring Boot only)](#7-observability-spring-boot-only)
 
 ## 1. Spring Boot Setup
 
@@ -840,3 +841,33 @@ class BlockingDetectionTest {
 
 Keep BlockHound in test and development scopes only. In production, rely on Vert.x's blocked-thread
 checker ([section 1.3](#13-vertx-instance)).
+
+## 7. Observability (Spring Boot only)
+
+When `io.micrometer:micrometer-core` (for example via `spring-boot-starter-actuator`) and an
+`ObservationRegistry` bean are present on the classpath, the Spring Boot starters automatically
+register Micrometer `Observation` instrumentation and metrics for transactions, sessions, and
+repository queries. `micrometer-core` remains optional—applications without Micrometer pay zero
+runtime overhead.
+
+To disable instrumentation explicitly:
+
+```yaml
+spring:
+  jpa:
+    properties:
+      hibernate:
+        reactive:
+          observability:
+            enabled: false
+```
+
+| Name | Type | Description | Key Tags |
+| --- | --- | --- | --- |
+| `hibernate.reactive.transaction.begin` | Observation / Timer | Transaction begin phase in `HibernateReactiveTransactionManager` | `read_only`, `outcome` (`success`, `error`, `cancelled`) |
+| `hibernate.reactive.transaction.commit` | Observation / Timer | Transaction flush and commit phase | `outcome` (`committed`, `rolled_back`, `error`, `cancelled`), `rollback_cause`, `timed_out` |
+| `hibernate.reactive.transaction.rollback` | Observation / Timer | Transaction rollback phase | `outcome` (`rolled_back`, `error`, `cancelled`), `rollback_cause` (`timeout`, `rollback_only`, `application_error`), `timed_out` |
+| `hibernate.reactive.session.execution` | Observation / Timer | `ReactiveTransactionExecutor` (`transactional {}` / `readOnly {}`) execution | `mode` (`read_write`, `read_only`), `joined` (`true`, `false`), `outcome` (`success`, `timeout`, `error`) |
+| `hibernate.reactive.repository.query` | Observation / Timer | Suspended repository method execution | `repository`, `method`, `kind` (`crud`, `derived`, `annotated`, `pagination`), `outcome` (`success`, `error`) |
+| `hibernate.reactive.sessions.open` | Gauge | Current number of open `Mutiny.Session` instances (registered when `MeterRegistry` is present) | — |
+| `hibernate.reactive.transaction.timeouts` | Counter | Number of Hibernate Reactive transactions that timed out (registered when `MeterRegistry` is present) | — |

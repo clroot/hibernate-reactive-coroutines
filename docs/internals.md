@@ -335,3 +335,8 @@ Additional auto-configurations:
   `Mutiny.SessionFactory` beans so Spring Boot orders Liquibase, Flyway, and SQL script initializers
   before session factory creation; `HibernateReactiveAutoConfiguration` also conditionally imports
   `DatabaseInitializationDependencyConfigurer`.
+- **Observability**: `HibernateReactiveObservabilityAutoConfiguration` activates when
+  `ObservationRegistry` and `MeterRegistry` are on the classpath (and `observability.enabled` is
+  not `false`), registering `MicrometerHibernateReactiveObserver` to implement the Micrometer-free
+  `@InternalHrcApi` hooks (`ReactivePersistenceObserver`, `RepositoryQueryObserver`) and
+  `TransactionManagerObserver`.
