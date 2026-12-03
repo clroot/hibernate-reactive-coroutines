@@ -1,0 +1,46 @@
+name: New feature
+description: Something hibernate-reactive-coroutines cannot do yet.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - "core (session context, transaction executor, session provider)"
+        - "repository (query parser, derived queries, runtime, Jakarta Data)"
+        - "spring-boot (Boot 3/4 starters, auto-configuration, @Transactional)"
+        - "ktor (application plugin, DI bridge, resource lifecycle)"
+        - "blockhound (Vert.x event-loop blocking detection)"
+        - "examples (Spring Boot and Ktor runnable demos)"
+        - "docs"
+        - "ci (workflows, Gradle build logic, release scripts)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot do today, and how you work around it if you can.
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be possible once this is done.
+      placeholder: |
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: design
+    attributes:
+      label: Design
+      description: Optional. Configuration, API, schema or UI changes you have in mind.
+    validations:
+      required: false
