@@ -30,10 +30,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.sql.init.dependency.DatabaseInitializationDependencyConfigurer
 import org.springframework.context.ApplicationContext
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
+import org.springframework.context.annotation.Import
 import org.springframework.core.type.filter.AnnotationTypeFilter
 import org.springframework.transaction.ReactiveTransactionManager
 import org.springframework.transaction.reactive.TransactionalEventPublisher
@@ -385,6 +387,11 @@ internal class HibernateReactiveAutoConfiguration(
             configuration.addAnnotatedClass(managedClass)
         }
     }
+
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(DatabaseInitializationDependencyConfigurer::class)
+    @Import(DatabaseInitializationDependencyConfigurer::class)
+    internal class DatabaseInitializationDependencyConfiguration
 
     private companion object {
         private const val JPA_PROPERTIES_PREFIX = "spring.jpa.properties"

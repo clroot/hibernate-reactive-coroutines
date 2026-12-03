@@ -1,0 +1,2 @@
+org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitializationDetector=\
+io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveDependsOnDatabaseInitializationDetector
