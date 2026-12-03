@@ -120,9 +120,11 @@ spring:
 ```
 
 Requests start directly on a Vert.x event-loop thread, eliminating the thread switch when entering
-a transaction and extending the blocked-thread checker and BlockHound
-([chapter 6](#6-detecting-blocking-calls)) to the web layer. If your application defines its own
-`ReactorResourceFactory` bean, that bean wins.
+a transaction and extending the blocked-thread checker, built-in runtime blocking guards, and
+BlockHound ([chapter 6](#6-detecting-blocking-calls)) to the web layer. The starter also marks
+Vert.x event-loop threads with Reactor's `NonBlocking` interface via a `VertxThreadFactory` SPI, so
+WebFlux's `Mono.block()` protection remains active when sharing loops. If your application defines
+its own `ReactorResourceFactory` bean, that bean wins.
 
 > [!WARNING]
 > With separate pools, a blocking call inside a transaction stalls only the database layer. With
@@ -761,12 +763,39 @@ class OrderQueryService(
 ## 6. Detecting Blocking Calls
 
 Transaction blocks execute on Vert.x event loops, so any blocking call stalls every operation sharing
-that loop. The `hibernate-reactive-coroutines-blockhound` module registers Vert.x event-loop
-threads (`VertxThread` / `io.vertx.core.impl.VertxThread`) as non-blocking with
+that loop. The library combines zero-overhead runtime guards that are always active in production
+with an optional BlockHound integration for test suites.
+
+### 6.1 Built-in Runtime Guards (Active in Production)
+
+Even without BlockHound, the library fails fast with `IllegalStateException` when blocking reactive
+operators are invoked on an event loop:
+
+- **Mutiny (`core`, Ktor, Spring Boot)**: `ReactiveTransactionExecutor` and `ReactiveSessionProvider`
+  register a caller-thread check via Mutiny's `Infrastructure` so calling
+  `Uni.await().indefinitely()`, `Uni.await().atMost(...)`, or `Multi.subscribe().asIterable()` /
+  `asStream()` on a Vert.x event loop throws `IllegalStateException`. In Spring Boot, this check also
+  covers Reactor `NonBlocking` threads.
+- **Reactor (`spring-boot-starter`, `-boot4`)**: `ReactorNonBlockingVertxThreadFactory` is
+  registered via Vert.x's `VertxServiceProvider` SPI and marks non-worker Vert.x event-loop threads
+  with Reactor's `NonBlocking` marker interface. Calling `Mono.block()`, `Flux.blockFirst()`,
+  `blockLast()`, `toIterable()`, or `toStream()` on Vert.x event-loop threads (including
+  `transactional {}`, reactive session callbacks under `@Transactional`, and shared WebFlux event
+  loops with `share-event-loops: true`) throws `IllegalStateException` immediately (synchronous
+  shortcuts such as `Mono.just(...).block()` and `Mono.fromCallable(...).block()` are optimized away
+  by Reactor before entering its blocking subscriber).
+
+Vert.x worker threads (`isWorker == true`) and regular threads remain unrestricted. General JVM
+blocking calls (`Thread.sleep`, `runBlocking {}`, JDBC, synchronous HTTP or file I/O) have no
+framework hook and still require BlockHound in tests and Vert.x's blocked-thread checker in
+production.
+
+### 6.2 BlockHound Setup (Test & Development)
+
+The `hibernate-reactive-coroutines-blockhound` module registers Vert.x event-loop threads
+(`VertxThread` / `io.vertx.core.impl.VertxThread`) as non-blocking with
 [BlockHound](https://github.com/reactor/BlockHound) via `ServiceLoader` (Reactor's default
 integration only watches reactor-netty threads).
-
-### 6.1 Setup
 
 ```kotlin
 dependencies {
@@ -782,7 +811,7 @@ tasks.withType<Test> {
 }
 ```
 
-### 6.2 Usage
+### 6.3 BlockHound Usage
 
 Install BlockHound once at test startup. Any blocking call inside a transaction block on a Vert.x
 event loop throws `BlockingOperationError`.

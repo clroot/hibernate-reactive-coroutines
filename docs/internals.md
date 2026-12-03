@@ -78,6 +78,13 @@ affinity:
 Switching dispatchers or `launch`ing a detached coroutine inside a transaction block breaks this
 affinity.
 
+In addition, `MutinyBlockingGuard` (wired by `ReactiveTransactionExecutor`, `ReactiveSessionProvider`,
+and the Spring Boot integration) installs Mutiny's `canCallerThreadBeBlocked` check so Mutiny
+blocking operators fail fast on Vert.x event-loop threads (and Reactor `NonBlocking` threads in
+Spring Boot). In Spring Boot starters, `ReactorNonBlockingVertxThreadFactory` is registered via
+Vert.x's `VertxServiceProvider` SPI so non-worker `VertxThread` instances implement Reactor's
+`NonBlocking` marker interface, making `Mono.block()` and related calls fail fast as well.
+
 ### 2.3 ReactiveSessionOperations
 
 The repository runtime obtains sessions solely through `read` and `write` on
