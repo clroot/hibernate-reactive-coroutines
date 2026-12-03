@@ -47,7 +47,7 @@ places where semantics differ.
 | Entity lifecycle callbacks | ✅ | `@PrePersist`, `@PreUpdate`, `@PreRemove`, etc. |
 | Auditing | ✅ | `@CreatedDate`, `@LastModifiedDate`, `@CreatedBy`, `@LastModifiedBy` |
 | Lazy loading | ⚠️ | Not synchronous; use `FETCH JOIN` or `fetch()` |
-| Pessimistic locking | ❌ | |
+| Pessimistic locking | ✅ | `@Lock(LockModeType.PESSIMISTIC_WRITE)` / `PESSIMISTIC_READ` on `find...` and HQL `@Query` |
 
 ### 1.4 Startup Validation
 

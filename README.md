@@ -21,8 +21,9 @@ repositories.
 - **Coroutine CRUD & Derived Queries**: Standard CRUD operations plus Spring Data-style derived
   method names (`findByEmail`, `existsByStatus`, `deleteByEmail`, `First`/`Top`, `IgnoreCase`,
   nested paths) validated at startup.
-- **`@Query`, `@Param`, & `@Modifying`**: JPQL/HQL and read-only native SQL queries with named or
-  positional parameters, DTO constructor projections, and bulk updates/deletes.
+- **`@Query`, `@Param`, `@Modifying`, & `@Lock`**: JPQL/HQL and read-only native SQL queries with
+  named or positional parameters, DTO constructor projections, bulk updates/deletes, and
+  JPA `LockModeType` pessimistic/optimistic locking.
 - **Pagination, Sorting, & Auditing**: `Page`/`Slice`/`Pageable` on Spring Data,
   `Page`/`PageRequest`/`Sort`/`Order` on Ktor (Jakarta Data), and automatic auditing for
   timestamps and user IDs.

@@ -46,7 +46,7 @@
 | 엔티티 생명주기 콜백 | ✅ | `@PrePersist`, `@PreUpdate`, `@PreRemove` 등 |
 | Auditing | ✅ | `@CreatedDate`, `@LastModifiedDate`, `@CreatedBy`, `@LastModifiedBy` |
 | Lazy Loading | ⚠️ | 동기 방식 미지원. `FETCH JOIN` 또는 `fetch()` 사용 |
-| 비관적 락 | ❌ | |
+| 비관적 락 | ✅ | `find...` 및 HQL `@Query`에서 `@Lock(LockModeType.PESSIMISTIC_WRITE)`·`PESSIMISTIC_READ` 지원 |
 
 ### 1.4 기동 시점 검증
 
