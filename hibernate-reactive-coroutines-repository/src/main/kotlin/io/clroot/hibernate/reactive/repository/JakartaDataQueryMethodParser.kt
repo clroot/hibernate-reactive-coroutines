@@ -4,6 +4,7 @@ import io.clroot.hibernate.reactive.repository.query.CountQueryDeriver
 import io.clroot.hibernate.reactive.repository.query.Modifying
 import io.clroot.hibernate.reactive.repository.query.Param
 import io.clroot.hibernate.reactive.repository.query.Query
+import io.clroot.hibernate.reactive.repository.query.QueryLockValidator
 import io.clroot.hibernate.reactive.repository.query.QueryParameterParser
 import io.clroot.hibernate.reactive.repository.query.QueryParameterStyle
 import io.clroot.hibernate.reactive.repository.query.QueryParameters
@@ -81,6 +82,7 @@ internal class JakartaDataQueryMethodParser(
             ?: QueryParameters(QueryParameterStyle.NONE)
         val argumentNames = extractParameterNames(method)
         validateQueryParameters(method, queryParameters, countParameters, argumentNames)
+        val lockMode = QueryLockValidator.extractForAnnotatedQuery(method, isModifying, isNativeQuery)
 
         val prepared = PreparedRepositoryQuery(
             methodName = method.name,
@@ -95,6 +97,7 @@ internal class JakartaDataQueryMethodParser(
             parameterStyle = queryParameters.style,
             parameterNames = argumentNames,
             resultClass = resolveResultClass(method, returnType),
+            lockMode = lockMode,
         )
         validateAnnotatedResultType(method, prepared)
         return prepared
@@ -194,6 +197,8 @@ internal class JakartaDataQueryMethodParser(
             )
         }
 
+        val lockMode = QueryLockValidator.extractForDerivedQuery(method, derivedQuery.subject)
+
         return PreparedRepositoryQuery(
             methodName = method.name,
             hql = compiled.hql,
@@ -207,6 +212,7 @@ internal class JakartaDataQueryMethodParser(
             resultClass = resolveResultClass(method, returnType),
             maxResults = derivedQuery.limit,
             isDelete = derivedQuery.subject == QuerySubject.DELETE,
+            lockMode = lockMode,
         )
     }
 

@@ -219,7 +219,7 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
 
         return when (prepared.returnType) {
             RepositoryQueryReturnType.SINGLE ->
-                query.executeSingleQuery(prepared.hql, boundArgs, prepared.maxResults)
+                query.executeSingleQuery(prepared.hql, boundArgs, prepared.maxResults, prepared.lockMode)
             RepositoryQueryReturnType.LIST -> when {
                 invocation.pageRequest != null -> pagination.executeListQuery(
                     prepared,
@@ -227,7 +227,7 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
                     invocation.pageRequest,
                 )
                 invocation.sort.isNotEmpty() -> query.executeListQueryWithSort(prepared, boundArgs, invocation.sort)
-                else -> query.executeListQuery(prepared.hql, boundArgs, prepared.maxResults)
+                else -> query.executeListQuery(prepared.hql, boundArgs, prepared.maxResults, prepared.lockMode)
             }
             RepositoryQueryReturnType.BOOLEAN -> query.executeExistsQuery(prepared.hql, boundArgs)
             RepositoryQueryReturnType.LONG -> query.executeCountQuery(prepared.hql, boundArgs)

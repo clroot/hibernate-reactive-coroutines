@@ -7,6 +7,7 @@ import io.clroot.hibernate.reactive.repository.query.QueryParameterStyle
 import io.clroot.hibernate.reactive.repository.query.QueryPropertyPathValidator
 import io.clroot.hibernate.reactive.repository.query.derived.QueryOrder
 import io.smallrye.mutiny.Uni
+import jakarta.persistence.LockModeType
 import jakarta.persistence.metamodel.Attribute
 import jakarta.persistence.metamodel.ManagedType
 import jakarta.persistence.metamodel.Metamodel
@@ -21,21 +22,31 @@ internal class QueryOperations<T : Any>(
     private val metamodel: Metamodel,
 ) {
 
-    suspend fun executeSingleQuery(hql: String, args: List<Any?>, maxResults: Int? = null): T? =
-        sessionOperations.read { session ->
-            val query = session.createQuery(hql, entityClass)
-            bindIndexedParameters(query, args)
-            maxResults?.let { query.maxResults = it }
-            query.singleResultOrNull
-        }
+    suspend fun executeSingleQuery(
+        hql: String,
+        args: List<Any?>,
+        maxResults: Int? = null,
+        lockMode: LockModeType? = null,
+    ): T? = executeSession(lockMode) { session ->
+        val query = session.createQuery(hql, entityClass)
+        bindIndexedParameters(query, args)
+        maxResults?.let { query.maxResults = it }
+        lockMode?.let(query::setLockMode)
+        query.singleResultOrNull
+    }
 
-    suspend fun executeListQuery(hql: String, args: List<Any?>, maxResults: Int? = null): List<T> =
-        sessionOperations.read { session ->
-            val query = session.createQuery(hql, entityClass)
-            bindIndexedParameters(query, args)
-            maxResults?.let { query.maxResults = it }
-            query.resultList
-        }
+    suspend fun executeListQuery(
+        hql: String,
+        args: List<Any?>,
+        maxResults: Int? = null,
+        lockMode: LockModeType? = null,
+    ): List<T> = executeSession(lockMode) { session ->
+        val query = session.createQuery(hql, entityClass)
+        bindIndexedParameters(query, args)
+        maxResults?.let { query.maxResults = it }
+        lockMode?.let(query::setLockMode)
+        query.resultList
+    }
 
     suspend fun executeExistsQuery(hql: String, args: List<Any?>): Boolean =
         sessionOperations.read { session ->
@@ -78,7 +89,7 @@ internal class QueryOperations<T : Any>(
         sort: List<QueryOrder>,
     ): List<T> {
         val hql = applyDynamicSort(prepared.hql, sort)
-        return executeListQuery(hql, args, prepared.maxResults)
+        return executeListQuery(hql, args, prepared.maxResults, prepared.lockMode)
     }
 
     suspend fun executeModifyingAnnotatedQuery(
@@ -111,13 +122,8 @@ internal class QueryOperations<T : Any>(
         val hql = applyAnnotatedQuerySort(prepared, sort)
         val resultClass = annotatedResultClass(prepared)
 
-        return sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(hql, resultClass)
-            } else {
-                session.createQuery(hql, resultClass)
-            }
-
+        return executeSession(prepared.lockMode) { session ->
+            val query = createSelectionQuery(session, hql, resultClass, prepared.isNativeQuery, prepared.lockMode)
             bindAnnotatedParameters(query, prepared, args)
             query.resultList
         }
@@ -129,16 +135,48 @@ internal class QueryOperations<T : Any>(
     ): Any? {
         val resultClass = annotatedResultClass(prepared)
 
-        return sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(prepared.hql, resultClass)
-            } else {
-                session.createQuery(prepared.hql, resultClass)
-            }
-
+        return executeSession(prepared.lockMode) { session ->
+            val query =
+                createSelectionQuery(session, prepared.hql, resultClass, prepared.isNativeQuery, prepared.lockMode)
             bindAnnotatedParameters(query, prepared, args)
             query.singleResultOrNull
         }
+    }
+
+    internal suspend fun <R> executeSession(
+        lockMode: LockModeType?,
+        block: (Mutiny.Session) -> Uni<R>,
+    ): R = if (lockMode.requiresWriteSession()) {
+        sessionOperations.write(block)
+    } else {
+        sessionOperations.read(block)
+    }
+
+    internal fun <R> createSelectionQuery(
+        session: Mutiny.Session,
+        hql: String,
+        resultClass: Class<R>,
+        isNativeQuery: Boolean,
+        lockMode: LockModeType? = null,
+    ): Mutiny.SelectionQuery<R> {
+        val query = if (isNativeQuery) {
+            session.createNativeQuery(hql, resultClass)
+        } else {
+            session.createQuery(hql, resultClass)
+        }
+        if (!isNativeQuery) {
+            lockMode?.let(query::setLockMode)
+        }
+        return query
+    }
+
+    private fun LockModeType?.requiresWriteSession(): Boolean = when (this) {
+        LockModeType.WRITE,
+        LockModeType.PESSIMISTIC_WRITE,
+        LockModeType.PESSIMISTIC_FORCE_INCREMENT,
+        LockModeType.OPTIMISTIC_FORCE_INCREMENT,
+        -> true
+        else -> false
     }
 
     /**

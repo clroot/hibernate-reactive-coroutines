@@ -2,6 +2,7 @@ package io.clroot.hibernate.reactive.repository.runtime
 
 import io.clroot.hibernate.reactive.ReactiveSessionOperations
 import io.clroot.hibernate.reactive.repository.query.derived.QueryOrder
+import jakarta.persistence.LockModeType
 
 /** Executes framework-neutral page and slice queries. */
 internal class PaginationOperations<T : Any>(
@@ -38,7 +39,7 @@ internal class PaginationOperations<T : Any>(
         request: RepositoryPageRequest,
     ): List<T> {
         val hql = queryOperations.applyDynamicSort(prepared.hql, request.sort)
-        return executeWithPaging(hql, args, request.pageSize, request.offset)
+        return executeWithPaging(hql, args, request.pageSize, request.offset, prepared.lockMode)
     }
 
     suspend fun executeListAnnotatedQuery(
@@ -48,12 +49,14 @@ internal class PaginationOperations<T : Any>(
     ): List<Any> {
         val hql = queryOperations.applyAnnotatedQuerySort(prepared, request.sort)
         val resultClass = queryOperations.annotatedResultClass(prepared)
-        return sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(hql, resultClass)
-            } else {
-                session.createQuery(hql, resultClass)
-            }
+        return queryOperations.executeSession(prepared.lockMode) { session ->
+            val query = queryOperations.createSelectionQuery(
+                session,
+                hql,
+                resultClass,
+                prepared.isNativeQuery,
+                prepared.lockMode,
+            )
             queryOperations.bindAnnotatedParameters(query, prepared, args)
             query.firstResult = request.offset.toHibernateFirstResult()
             query.maxResults = request.pageSize
@@ -68,7 +71,13 @@ internal class PaginationOperations<T : Any>(
     ): Any {
         val hql = queryOperations.applyDynamicSort(prepared.hql, request.sort)
         val countHql = checkNotNull(prepared.countHql)
-        val content = executeWithPaging(hql, args, runtimeAdapter.pageQueryLimit(request), request.offset)
+        val content = executeWithPaging(
+            hql,
+            args,
+            runtimeAdapter.pageQueryLimit(request),
+            request.offset,
+            prepared.lockMode,
+        )
         val totalElements = calculateTotalElements(content, request, countHql, args)
         return runtimeAdapter.createPage(content, request, totalElements)
     }
@@ -79,7 +88,7 @@ internal class PaginationOperations<T : Any>(
         request: RepositoryPageRequest,
     ): Any {
         val hql = queryOperations.applyDynamicSort(prepared.hql, request.sort)
-        val content = executeWithPaging(hql, args, request.pageSize + 1, request.offset)
+        val content = executeWithPaging(hql, args, request.pageSize + 1, request.offset, prepared.lockMode)
         val hasNext = content.size > request.pageSize
         val sliceContent = if (hasNext) content.dropLast(1) else content
         return runtimeAdapter.createSlice(sliceContent, request, hasNext)
@@ -93,12 +102,14 @@ internal class PaginationOperations<T : Any>(
         val hql = queryOperations.applyAnnotatedQuerySort(prepared, request.sort)
         val resultClass = queryOperations.annotatedResultClass(prepared)
 
-        val content = sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(hql, resultClass)
-            } else {
-                session.createQuery(hql, resultClass)
-            }
+        val content = queryOperations.executeSession(prepared.lockMode) { session ->
+            val query = queryOperations.createSelectionQuery(
+                session,
+                hql,
+                resultClass,
+                prepared.isNativeQuery,
+                prepared.lockMode,
+            )
             queryOperations.bindAnnotatedParameters(query, prepared, args)
             query.firstResult = request.offset.toHibernateFirstResult()
             query.maxResults = runtimeAdapter.pageQueryLimit(request)
@@ -121,12 +132,14 @@ internal class PaginationOperations<T : Any>(
         val hql = queryOperations.applyAnnotatedQuerySort(prepared, request.sort)
         val resultClass = queryOperations.annotatedResultClass(prepared)
 
-        val content = sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(hql, resultClass)
-            } else {
-                session.createQuery(hql, resultClass)
-            }
+        val content = queryOperations.executeSession(prepared.lockMode) { session ->
+            val query = queryOperations.createSelectionQuery(
+                session,
+                hql,
+                resultClass,
+                prepared.isNativeQuery,
+                prepared.lockMode,
+            )
             queryOperations.bindAnnotatedParameters(query, prepared, args)
             query.firstResult = request.offset.toHibernateFirstResult()
             query.maxResults = request.pageSize + 1
@@ -144,11 +157,12 @@ internal class PaginationOperations<T : Any>(
     ): Long {
         val countHql = checkNotNull(prepared.countHql)
         return sessionOperations.read { session ->
-            val query = if (prepared.isNativeQuery) {
-                session.createNativeQuery(countHql, Long::class.javaObjectType)
-            } else {
-                session.createQuery(countHql, Long::class.javaObjectType)
-            }
+            val query = queryOperations.createSelectionQuery(
+                session,
+                countHql,
+                Long::class.javaObjectType,
+                prepared.isNativeQuery,
+            )
             queryOperations.bindAnnotatedCountParameters(query, prepared, args)
             query.singleResult
         } ?: 0L
@@ -159,11 +173,13 @@ internal class PaginationOperations<T : Any>(
         args: List<Any?>,
         limit: Int,
         offset: Long,
-    ): List<T> = sessionOperations.read { session ->
+        lockMode: LockModeType? = null,
+    ): List<T> = queryOperations.executeSession(lockMode) { session ->
         val query = session.createQuery(hql, entityClass)
         args.forEachIndexed { index, arg -> query.setParameter("p$index", arg) }
         query.firstResult = offset.toHibernateFirstResult()
         query.maxResults = limit
+        lockMode?.let(query::setLockMode)
         query.resultList
     }
 

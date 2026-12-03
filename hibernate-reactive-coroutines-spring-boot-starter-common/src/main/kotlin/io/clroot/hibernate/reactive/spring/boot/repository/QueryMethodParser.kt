@@ -4,6 +4,7 @@ import io.clroot.hibernate.reactive.repository.query.CountQueryDeriver
 import io.clroot.hibernate.reactive.repository.query.Modifying
 import io.clroot.hibernate.reactive.repository.query.Param
 import io.clroot.hibernate.reactive.repository.query.Query
+import io.clroot.hibernate.reactive.repository.query.QueryLockValidator
 import io.clroot.hibernate.reactive.repository.query.QueryParameterParser
 import io.clroot.hibernate.reactive.repository.query.QueryParameterStyle
 import io.clroot.hibernate.reactive.repository.query.QueryParameters
@@ -78,6 +79,7 @@ internal class QueryMethodParser(
             ?: QueryParameters(QueryParameterStyle.NONE)
         val argumentNames = extractParameterNames(method)
         validateQueryParameters(method, queryParameters, countParameters, argumentNames)
+        val lockMode = QueryLockValidator.extractForAnnotatedQuery(method, isModifying, queryAnnotation.nativeQuery)
 
         val prepared = PreparedQueryMethod(
             method = method,
@@ -91,6 +93,7 @@ internal class QueryMethodParser(
             isModifying = isModifying,
             parameterStyle = queryParameters.style.toSpringParameterStyle(),
             parameterNames = argumentNames,
+            lockMode = lockMode,
         )
         validateAnnotatedResultType(prepared)
         return prepared
@@ -200,6 +203,7 @@ internal class QueryMethodParser(
         } else {
             null
         }
+        val lockMode = QueryLockValidator.extractForDerivedQuery(method, derivedQuery.subject)
 
         return PreparedQueryMethod(
             method = method,
@@ -214,6 +218,7 @@ internal class QueryMethodParser(
             parameterStyle = ParameterStyle.NONE,
             parameterNames = emptyList(),
             maxResults = maxResults,
+            lockMode = lockMode,
         )
     }
 
