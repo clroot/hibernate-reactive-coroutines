@@ -51,6 +51,9 @@ spring:
 - **Managed class scanning**: The starter scans the `@SpringBootApplication` packages for
   `@Entity`, `@Embeddable`, `@MappedSuperclass`, and `@Converter` (registering `AttributeConverter`
   implementations with `autoApply` support).
+- **Schema migrations**: Database migration and initialization tools (Liquibase, Flyway, Spring SQL
+  init) automatically run before Hibernate Reactive creates and validates the session factory
+  (`ddl-auto: validate`).
 - **Optional dialect**: `spring.jpa.database-platform` is optional when Hibernate can infer the
   dialect from connection metadata.
 - **JPA property passthrough**: All properties under `spring.jpa.properties.*` (except

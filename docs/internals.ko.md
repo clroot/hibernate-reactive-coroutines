@@ -327,3 +327,8 @@ FROM Entity e WHERE (e.status = :p0 AND e.name LIKE :p1 ESCAPE '\') ORDER BY e.c
   `spring.jpa.properties.hibernate.reactive.vertx.share-event-loops=true`일 때 활성화되어,
   Boot 3/4의 Netty 웹 서버 자동 설정보다 먼저 `VertxLoopResources` 기반 `ReactorResourceFactory`를
   등록합니다.
+- **데이터베이스 초기화 순서**: `META-INF/spring.factories`에 등록된
+  `HibernateReactiveDependsOnDatabaseInitializationDetector`가 `org.hibernate.SessionFactory`와
+  `Mutiny.SessionFactory` 빈을 감지 대상으로 보고해, Spring Boot가 세션 팩토리 생성 전에
+  Liquibase·Flyway·SQL 스크립트 초기화를 먼저 실행하도록 합니다. `HibernateReactiveAutoConfiguration`은
+  `DatabaseInitializationDependencyConfigurer`도 조건부로 임포트합니다.
