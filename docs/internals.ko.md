@@ -76,6 +76,13 @@ Hibernate Reactive 세션은 자신을 생성한 Vert.x 이벤트 루프 스레�
 
 블록 내부에서 디스패처를 바꾸거나 분리된 코루틴을 `launch`하면 스레드 고정이 깨집니다.
 
+또한 `ReactiveTransactionExecutor`, `ReactiveSessionProvider` 및 Spring Boot 통합은
+`MutinyBlockingGuard`를 통해 Mutiny의 `canCallerThreadBeBlocked` 검사를 등록하여 Vert.x 이벤트 루프
+스레드(Spring Boot에서는 Reactor `NonBlocking` 스레드 포함)에서 Mutiny 블로킹 연산자가 즉시
+실패하도록 합니다. Spring Boot 스타터는 `VertxServiceProvider` SPI로
+`ReactorNonBlockingVertxThreadFactory`를 등록해 비-워커 `VertxThread`가 Reactor의 `NonBlocking`
+마커 인터페이스를 구현하도록 하며, 이를 통해 `Mono.block()` 등의 호출도 즉시 차단합니다.
+
 ### 2.3 ReactiveSessionOperations
 
 리포지토리 런타임은 오직 `ReactiveSessionOperations`의 `read`와 `write`를 통해서만 세션을

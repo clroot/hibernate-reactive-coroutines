@@ -2,6 +2,7 @@ package io.clroot.hibernate.reactive.test
 
 import io.clroot.hibernate.reactive.ReactiveTransactionExecutor
 import io.kotest.matchers.shouldBe
+import io.smallrye.mutiny.Uni
 import io.vertx.core.Vertx
 import io.vertx.core.impl.VertxThread
 import io.vertx.core.internal.VertxInternal
@@ -14,6 +15,8 @@ import org.springframework.web.reactive.function.server.RouterFunction
 import org.springframework.web.reactive.function.server.ServerResponse
 import org.springframework.web.reactive.function.server.bodyValueAndAwait
 import org.springframework.web.reactive.function.server.coRouter
+import reactor.core.publisher.Mono
+import reactor.core.scheduler.NonBlocking
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -49,9 +52,16 @@ class VertxEventLoopSharingIntegrationTest : IntegrationTestBase() {
                 val inVertxGroup = (vertx as VertxInternal).nettyEventLoopGroup()
                     .any { executor -> executor.inEventLoop(thread) }
                 val dbVertx = tx.readOnly { Vertx.currentContext()?.owner() }
+                val isNonBlocking = thread is NonBlocking
+                val monoBlocked = runCatching { Mono.defer { Mono.just(1) }.block() }
+                    .exceptionOrNull() is IllegalStateException
+                val uniBlocked = runCatching {
+                    Uni.createFrom().item(1).await().indefinitely()
+                }.exceptionOrNull() is IllegalStateException
 
                 ServerResponse.ok().bodyValueAndAwait(
-                    "${thread is VertxThread} $inVertxGroup ${dbVertx === vertx}",
+                    "${thread is VertxThread} $inVertxGroup ${dbVertx === vertx} " +
+                        "$isNonBlocking $monoBlocked $uniBlocked",
                 )
             }
         }
@@ -73,7 +83,7 @@ class VertxEventLoopSharingIntegrationTest : IntegrationTestBase() {
                 )
 
                 response.statusCode() shouldBe 200
-                response.body() shouldBe "true true true"
+                response.body() shouldBe "true true true true true true"
             }
         }
     }

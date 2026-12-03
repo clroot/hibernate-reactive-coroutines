@@ -1,6 +1,7 @@
 package io.clroot.hibernate.reactive.spring.boot.autoconfigure
 
 import io.clroot.hibernate.reactive.AmbientTransactionProbe
+import io.clroot.hibernate.reactive.MutinyBlockingGuard
 import io.clroot.hibernate.reactive.ReactiveSessionProvider
 import io.clroot.hibernate.reactive.ReactiveTransactionExecutor
 import io.clroot.hibernate.reactive.spring.boot.pool.SslAwareSqlClientPoolConfiguration
@@ -37,6 +38,7 @@ import org.springframework.core.type.filter.AnnotationTypeFilter
 import org.springframework.transaction.ReactiveTransactionManager
 import org.springframework.transaction.reactive.TransactionalEventPublisher
 import org.springframework.util.ClassUtils
+import reactor.core.scheduler.Schedulers
 
 /**
  * Hibernate Reactive Auto-configuration.
@@ -103,6 +105,10 @@ internal class HibernateReactiveAutoConfiguration(
     Boolean,
     @Value("\${spring.jpa.properties.hibernate.cache.use_query_cache:false}") private val useQueryCache: Boolean,
 ) {
+    init {
+        MutinyBlockingGuard.installWithAdditionalCheck { !Schedulers.isInNonBlockingThread() }
+    }
+
     /**
      * Vert.x instance used by Hibernate Reactive.
      *

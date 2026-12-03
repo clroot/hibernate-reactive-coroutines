@@ -118,8 +118,10 @@ spring:
 ```
 
 요청이 처음부터 Vert.x 스레드에서 시작되므로 트랜잭션 진입 시 스레드 전환이 없어지고,
-blocked-thread checker와 BlockHound([6장](#6-블로킹-호출-탐지))가 웹 계층까지 함께 감시합니다.
-애플리케이션이 직접 `ReactorResourceFactory` 빈을 정의한 경우 그 빈이 우선합니다.
+blocked-thread checker, 기본 내장 런타임 블로킹 가드, BlockHound([6장](#6-블로킹-호출-탐지))가
+웹 계층까지 함께 감시합니다. 또한 스타터가 `VertxThreadFactory` SPI로 Vert.x 이벤트 루프 스레드에
+Reactor `NonBlocking` 마커를 부여하므로, 루프를 공유해도 WebFlux의 `Mono.block()` 차단이 그대로
+유지됩니다. 애플리케이션이 직접 `ReactorResourceFactory` 빈을 정의한 경우 그 빈이 우선합니다.
 
 > [!WARNING]
 > 풀을 분리하면 트랜잭션 내부의 블로킹 호출이 DB 계층만 멈추지만, 루프를 공유하면 같은 실수가
@@ -753,11 +755,37 @@ class OrderQueryService(
 ## 6. 블로킹 호출 탐지
 
 트랜잭션 블록은 Vert.x 이벤트 루프에서 실행되므로, 블로킹 호출 하나가 같은 루프를 공유하는 모든
-작업을 멈춥니다. `hibernate-reactive-coroutines-blockhound` 모듈은 `ServiceLoader`를 통해 Vert.x
-이벤트 루프 스레드(`VertxThread`)를 [BlockHound](https://github.com/reactor/BlockHound) 감시
-대상에 등록합니다(Reactor 기본 통합은 reactor-netty 스레드만 감시합니다).
+작업을 멈춥니다. 이 라이브러리는 운영 환경에서도 오버헤드 없이 즉시 예외를 던지는 기본 런타임
+가드와, 테스트 환경에서 일반 JVM 블로킹까지 잡는 BlockHound 통합을 함께 제공합니다.
 
-### 6.1 설정
+### 6.1 기본 내장 런타임 가드 (운영 환경 적용)
+
+BlockHound 없이도 이벤트 루프에서 리액티브 블로킹 연산자를 호출하면 즉시 `IllegalStateException`이
+발생합니다.
+
+- **Mutiny (`core`, Ktor, Spring Boot)**: `ReactiveTransactionExecutor`와 `ReactiveSessionProvider`가
+  Mutiny `Infrastructure`에 호출 스레드 검사를 등록해 Vert.x 이벤트 루프에서
+  `Uni.await().indefinitely()`, `Uni.await().atMost(...)`, `Multi.subscribe().asIterable()` /
+  `asStream()`을 호출하면 `IllegalStateException`을 던집니다. Spring Boot에서는 Reactor
+  `NonBlocking` 스레드까지 함께 차단합니다.
+- **Reactor (`spring-boot-starter`, `-boot4`)**: Vert.x `VertxServiceProvider` SPI로 등록되는
+  `ReactorNonBlockingVertxThreadFactory`가 비-워커 Vert.x 이벤트 루프 스레드에 Reactor
+  `NonBlocking` 마커 인터페이스를 구현합니다. `transactional {}`, `@Transactional`의 리액티브 세션
+  콜백, `share-event-loops: true` 환경의 WebFlux 핸들러 등 Vert.x 이벤트 루프 스레드에서
+  `Mono.block()`, `Flux.blockFirst()`, `blockLast()`, `toIterable()`, `toStream()`을 호출하면 즉시
+  `IllegalStateException`이 발생합니다(`Mono.just(...).block()`, `Mono.fromCallable(...).block()` 같은
+  동기 단축 경로는 Reactor 자체가 블로킹 구독자를 거치지 않고 바로 값을 반환합니다).
+
+Vert.x 워커 스레드(`isWorker == true`)와 일반 스레드는 제한하지 않습니다. `Thread.sleep`,
+`runBlocking {}`, JDBC, 동기 HTTP·파일 I/O 같은 일반 JVM 블로킹 호출은 프레임워크 훅으로 잡을 수
+없으므로 테스트에서는 BlockHound를, 운영 환경에서는 Vert.x blocked-thread checker를 함께
+사용하세요.
+
+### 6.2 BlockHound 설정 (테스트·개발 환경)
+
+`hibernate-reactive-coroutines-blockhound` 모듈은 `ServiceLoader`를 통해 Vert.x 이벤트 루프
+스레드(`VertxThread`)를 [BlockHound](https://github.com/reactor/BlockHound) 감시 대상에
+등록합니다(Reactor 기본 통합은 reactor-netty 스레드만 감시합니다).
 
 ```kotlin
 dependencies {
@@ -773,7 +801,7 @@ tasks.withType<Test> {
 }
 ```
 
-### 6.2 사용법
+### 6.3 BlockHound 사용법
 
 테스트 시작 시 `BlockHound.install()`을 한 번 호출하면 이벤트 루프 내 블로킹 호출 시
 `BlockingOperationError`가 발생합니다.

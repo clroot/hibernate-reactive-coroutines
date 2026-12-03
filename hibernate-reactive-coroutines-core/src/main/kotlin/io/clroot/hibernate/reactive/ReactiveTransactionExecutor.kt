@@ -32,6 +32,10 @@ public class ReactiveTransactionExecutor(
 ) {
     public constructor(sessionFactory: Mutiny.SessionFactory) : this(sessionFactory, null)
 
+    init {
+        MutinyBlockingGuard.install()
+    }
+
     public companion object {
         public val DEFAULT_TIMEOUT: Duration = 30.seconds
     }

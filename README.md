@@ -29,8 +29,9 @@ repositories.
 - **Flexible Transactions**: Spring `@Transactional` (including `readOnly`, `timeout`,
   `isolation`, and `@TransactionalEventListener`) and framework-neutral
   `ReactiveTransactionExecutor` (`transactional {}` / `readOnly {}`).
-- **Vert.x Event-Loop Safety**: Automatic Vert.x context affinity plus an optional BlockHound
-  module to catch accidental blocking calls in tests.
+- **Vert.x Event-Loop Safety**: Automatic Vert.x context affinity, zero-overhead runtime guards
+  that fail fast on blocking Mutiny/Reactor calls on event loops, and an optional BlockHound module
+  to catch general blocking calls in tests.
 - **CI-Verified Examples**: Runnable [Spring Boot](examples/spring-boot/README.md) and
   [Ktor](examples/ktor/README.md) demos exercised against PostgreSQL on every build.
 

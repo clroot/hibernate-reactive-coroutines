@@ -16,6 +16,14 @@ public abstract interface class io/clroot/hibernate/reactive/MonotonicClock {
 	public abstract fun nanoTime ()J
 }
 
+public final class io/clroot/hibernate/reactive/MutinyBlockingGuard {
+	public static final field INSTANCE Lio/clroot/hibernate/reactive/MutinyBlockingGuard;
+	public final fun install ()V
+	public final fun installWithAdditionalCheck (Lkotlin/jvm/functions/Function0;)V
+	public final fun isVertxEventLoopThread (Ljava/lang/Thread;)Z
+	public static synthetic fun isVertxEventLoopThread$default (Lio/clroot/hibernate/reactive/MutinyBlockingGuard;Ljava/lang/Thread;ILjava/lang/Object;)Z
+}
+
 public final class io/clroot/hibernate/reactive/ReactiveSessionContext : kotlin/coroutines/AbstractCoroutineContextElement {
 	public static final field Key Lio/clroot/hibernate/reactive/ReactiveSessionContext$Key;
 	public synthetic fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Lio/clroot/hibernate/reactive/TransactionMode;JJILkotlin/jvm/internal/DefaultConstructorMarker;)V
