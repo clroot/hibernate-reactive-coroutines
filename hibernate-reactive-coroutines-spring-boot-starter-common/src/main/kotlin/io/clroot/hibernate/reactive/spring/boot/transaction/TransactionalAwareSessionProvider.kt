@@ -1,6 +1,8 @@
 package io.clroot.hibernate.reactive.spring.boot.transaction
 
+import io.clroot.hibernate.reactive.InternalHrcApi
 import io.clroot.hibernate.reactive.MutinyBlockingGuard
+import io.clroot.hibernate.reactive.ReactivePersistenceObserver
 import io.clroot.hibernate.reactive.ReactiveSessionContext
 import io.clroot.hibernate.reactive.ReactiveSessionOperations
 import io.clroot.hibernate.reactive.ReadOnlyTransactionException
@@ -26,6 +28,17 @@ import kotlin.time.Duration
 public open class TransactionalAwareSessionProvider(
     private val sessionFactory: Mutiny.SessionFactory,
 ) : ReactiveSessionOperations {
+    @OptIn(InternalHrcApi::class)
+    private var observer: ReactivePersistenceObserver = ReactivePersistenceObserver.NOOP
+
+    @InternalHrcApi
+    public constructor(
+        sessionFactory: Mutiny.SessionFactory,
+        observer: ReactivePersistenceObserver,
+    ) : this(sessionFactory) {
+        this.observer = observer
+    }
+
     init {
         MutinyBlockingGuard.installWithAdditionalCheck { !Schedulers.isInNonBlockingThread() }
     }
@@ -46,7 +59,7 @@ public open class TransactionalAwareSessionProvider(
 
         return sessionFactory
             .withSession { session ->
-                block(session)
+                openObservedSession(session, block)
             }.awaitSuspending()
     }
 
@@ -79,9 +92,23 @@ public open class TransactionalAwareSessionProvider(
             else -> {
                 sessionFactory
                     .withTransaction { session ->
-                        block(session)
+                        openObservedSession(session, block)
                     }.awaitSuspending()
             }
+        }
+    }
+
+    @OptIn(InternalHrcApi::class)
+    private fun <T> openObservedSession(
+        session: Mutiny.Session,
+        block: (Mutiny.Session) -> Uni<T>,
+    ): Uni<T> {
+        observer.onSessionOpened()
+        return try {
+            block(session).onTermination().invoke(observer::onSessionClosed)
+        } catch (error: Throwable) {
+            observer.onSessionClosed()
+            throw error
         }
     }
 
@@ -141,7 +168,7 @@ public open class TransactionalAwareSessionProvider(
             return result
         } catch (error: Throwable) {
             if (transaction.sessionContext.remainingTimeout() == Duration.ZERO) {
-                transaction.holder.markTransactionTimedOut()
+                markTimedOut(transaction)
                 throw transactionTimedOutException(error)
             }
             throw error
@@ -150,8 +177,15 @@ public open class TransactionalAwareSessionProvider(
 
     private fun checkTransactionTimeout(transaction: TransactionalSessionInfo) {
         if (transaction.sessionContext.remainingTimeout() == Duration.ZERO) {
-            transaction.holder.markTransactionTimedOut()
+            markTimedOut(transaction)
             throw transactionTimedOutException()
+        }
+    }
+
+    @OptIn(InternalHrcApi::class)
+    private fun markTimedOut(transaction: TransactionalSessionInfo) {
+        if (transaction.holder.markTransactionTimedOut()) {
+            observer.onTransactionTimeout()
         }
     }
 

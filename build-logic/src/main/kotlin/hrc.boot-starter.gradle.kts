@@ -95,6 +95,11 @@ dependencies {
     compileOnly("org.springframework:spring-web")
     compileOnly("io.projectreactor.netty:reactor-netty-core")
 
+    // Compiled against by the opt-in Micrometer observability auto-configuration; provided at
+    // runtime when micrometer-core / actuator is on the application classpath.
+    compileOnly("io.micrometer:micrometer-core")
+    compileOnly("io.micrometer:micrometer-observation")
+
     // Parameter-name extraction for @Query. Left versionless so the Kotlin plugin's own constraint
     // supplies the version, which is what the published POM records.
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -116,6 +121,9 @@ dependencies {
     // Boots a real Netty reactive web server in the event-loop sharing integration test.
     // application-test.yml pins web-application-type=none so other tests stay non-web.
     testImplementation("org.springframework.boot:spring-boot-starter-webflux")
+    testImplementation("io.micrometer:micrometer-core")
+    testImplementation("io.micrometer:micrometer-observation")
+    testImplementation("io.micrometer:micrometer-observation-test")
     testImplementation(lib("kotest-runner-junit5"))
     testImplementation(lib("kotest-assertions-core"))
     testImplementation(lib("kotest-extensions-spring"))

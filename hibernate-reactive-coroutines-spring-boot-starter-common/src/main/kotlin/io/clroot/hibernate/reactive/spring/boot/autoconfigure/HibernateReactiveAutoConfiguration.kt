@@ -1,9 +1,12 @@
 package io.clroot.hibernate.reactive.spring.boot.autoconfigure
 
 import io.clroot.hibernate.reactive.AmbientTransactionProbe
+import io.clroot.hibernate.reactive.InternalHrcApi
 import io.clroot.hibernate.reactive.MutinyBlockingGuard
+import io.clroot.hibernate.reactive.ReactivePersistenceObserver
 import io.clroot.hibernate.reactive.ReactiveSessionProvider
 import io.clroot.hibernate.reactive.ReactiveTransactionExecutor
+import io.clroot.hibernate.reactive.spring.boot.observability.TransactionManagerObserver
 import io.clroot.hibernate.reactive.spring.boot.pool.SslAwareSqlClientPoolConfiguration
 import io.clroot.hibernate.reactive.spring.boot.transaction.HibernateReactiveTransactionManager
 import io.clroot.hibernate.reactive.spring.boot.transaction.SpringAmbientTransactionProbe
@@ -21,6 +24,7 @@ import org.hibernate.reactive.mutiny.Mutiny
 import org.hibernate.reactive.provider.ReactiveServiceRegistryBuilder
 import org.hibernate.reactive.vertx.VertxInstance
 import org.hibernate.reactive.vertx.impl.ProvidedVertxInstance
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -300,8 +304,15 @@ internal class HibernateReactiveAutoConfiguration(
 
     @Bean
     @ConditionalOnMissingBean
-    public fun reactiveSessionProvider(sessionFactory: Mutiny.SessionFactory): ReactiveSessionProvider =
-        ReactiveSessionProvider(sessionFactory)
+    @OptIn(InternalHrcApi::class)
+    public fun reactiveSessionProvider(
+        sessionFactory: Mutiny.SessionFactory,
+        persistenceObserverProvider: ObjectProvider<ReactivePersistenceObserver>,
+    ): ReactiveSessionProvider =
+        ReactiveSessionProvider(
+            sessionFactory = sessionFactory,
+            observer = persistenceObserverProvider.getIfAvailable { ReactivePersistenceObserver.NOOP },
+        )
 
     @Bean
     @ConditionalOnMissingBean
@@ -310,11 +321,17 @@ internal class HibernateReactiveAutoConfiguration(
 
     @Bean
     @ConditionalOnMissingBean
+    @OptIn(InternalHrcApi::class)
     public fun reactiveTransactionExecutor(
         sessionFactory: Mutiny.SessionFactory,
         ambientTransactionProbe: AmbientTransactionProbe,
+        persistenceObserverProvider: ObjectProvider<ReactivePersistenceObserver>,
     ): ReactiveTransactionExecutor =
-        ReactiveTransactionExecutor(sessionFactory, ambientTransactionProbe)
+        ReactiveTransactionExecutor(
+            sessionFactory = sessionFactory,
+            ambientTransactionProbe = ambientTransactionProbe,
+            observer = persistenceObserverProvider.getIfAvailable { ReactivePersistenceObserver.NOOP },
+        )
 
     /**
      * Backs off when another [ReactiveTransactionManager] is registered.
@@ -324,10 +341,17 @@ internal class HibernateReactiveAutoConfiguration(
      */
     @Bean
     @ConditionalOnMissingBean(ReactiveTransactionManager::class)
+    @OptIn(InternalHrcApi::class)
     public fun hibernateReactiveTransactionManager(
         reactiveSessionFactory: Mutiny.SessionFactory,
+        persistenceObserverProvider: ObjectProvider<ReactivePersistenceObserver>,
+        transactionObserverProvider: ObjectProvider<TransactionManagerObserver>,
     ): HibernateReactiveTransactionManager =
-        HibernateReactiveTransactionManager(reactiveSessionFactory)
+        HibernateReactiveTransactionManager(
+            sessionFactory = reactiveSessionFactory,
+            persistenceObserver = persistenceObserverProvider.getIfAvailable { ReactivePersistenceObserver.NOOP },
+            transactionObserver = transactionObserverProvider.getIfAvailable { TransactionManagerObserver.NOOP },
+        )
 
     @Bean
     @ConditionalOnMissingBean
@@ -338,10 +362,15 @@ internal class HibernateReactiveAutoConfiguration(
 
     @Bean
     @ConditionalOnMissingBean
+    @OptIn(InternalHrcApi::class)
     public fun transactionalAwareSessionProvider(
         sessionFactory: Mutiny.SessionFactory,
+        persistenceObserverProvider: ObjectProvider<ReactivePersistenceObserver>,
     ): TransactionalAwareSessionProvider =
-        TransactionalAwareSessionProvider(sessionFactory)
+        TransactionalAwareSessionProvider(
+            sessionFactory = sessionFactory,
+            observer = persistenceObserverProvider.getIfAvailable { ReactivePersistenceObserver.NOOP },
+        )
 
     /**
      * Finds classes to register with the persistence unit.

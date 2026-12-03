@@ -1,8 +1,11 @@
 package io.clroot.hibernate.reactive.spring.boot.transaction
 
+import io.clroot.hibernate.reactive.InternalHrcApi
 import io.clroot.hibernate.reactive.MutinyBlockingGuard
+import io.clroot.hibernate.reactive.ReactivePersistenceObserver
 import io.clroot.hibernate.reactive.ReactiveSessionContext
 import io.clroot.hibernate.reactive.TransactionMode
+import io.clroot.hibernate.reactive.spring.boot.observability.TransactionManagerObserver
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.converters.uni.UniReactorConverters
 import io.vertx.core.Context
@@ -20,6 +23,8 @@ import org.springframework.transaction.reactive.TransactionSynchronizationManage
 import reactor.core.Disposables
 import reactor.core.publisher.Mono
 import reactor.core.scheduler.Schedulers
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -28,8 +33,11 @@ import kotlin.time.Duration.Companion.seconds
  * Binds the transaction session to Spring so repositories can reuse it within
  * an `@Transactional` suspending function.
  */
+@OptIn(InternalHrcApi::class)
 internal class HibernateReactiveTransactionManager(
     private val sessionFactory: Mutiny.SessionFactory,
+    private val persistenceObserver: ReactivePersistenceObserver = ReactivePersistenceObserver.NOOP,
+    private val transactionObserver: TransactionManagerObserver = TransactionManagerObserver.NOOP,
 ) : AbstractReactiveTransactionManager(), InitializingBean {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -62,7 +70,10 @@ internal class HibernateReactiveTransactionManager(
         val txObject = transaction as HibernateTransactionObject
 
         return Mono.defer {
-            if (!txObject.hasSessionHolder() || txObject.getSessionHolder().isSynchronizedWithTransaction) {
+            val phase = transactionObserver.beginPhase(definition.isReadOnly)
+            val beginMono = if (!txObject.hasSessionHolder() ||
+                txObject.getSessionHolder().isSynchronizedWithTransaction
+            ) {
                 openSessionAndBeginTransaction(txObject, definition, synchronizationManager)
             } else {
                 txObject.getSessionHolder().isSynchronizedWithTransaction = true
@@ -81,6 +92,10 @@ internal class HibernateReactiveTransactionManager(
                         }
                 }
             }
+            beginMono
+                .doOnSuccess { phase.onSuccess() }
+                .doOnError { error -> phase.onError(error) }
+                .doOnCancel { phase.onCancel() }
         }.then()
     }
 
@@ -94,9 +109,13 @@ internal class HibernateReactiveTransactionManager(
         definition: TransactionDefinition,
         synchronizationManager: TransactionSynchronizationManager,
     ): Mono<Void> {
+        val sessionOpened = AtomicBoolean(false)
         return sessionFactory.openSession()
             .invoke { session ->
                 log.debug("Acquired Mutiny.Session [{}] for Hibernate Reactive transaction", session)
+                if (sessionOpened.compareAndSet(false, true)) {
+                    persistenceObserver.onSessionOpened()
+                }
 
                 // The session is opened on Hibernate Reactive's Vert.x event-loop context.
                 val vertxContext = Vertx.currentContext()
@@ -124,6 +143,11 @@ internal class HibernateReactiveTransactionManager(
                 if (txObject.isNewSessionHolder() && txObject.hasSessionHolder()) {
                     txObject.getSessionHolder().getSession().close()
                         .convert().with(UniReactorConverters.toMono())
+                        .doFinally {
+                            if (sessionOpened.compareAndSet(true, false)) {
+                                persistenceObserver.onSessionClosed()
+                            }
+                        }
                         .doOnTerminate { txObject.setSessionHolder(null, false) }
                         .then(Mono.error(error))
                 } else {
@@ -136,32 +160,49 @@ internal class HibernateReactiveTransactionManager(
     override fun doCommit(
         synchronizationManager: TransactionSynchronizationManager,
         status: GenericReactiveTransaction,
-    ): Mono<Void> {
+    ): Mono<Void> = Mono.defer {
         val txObject = status.transaction as HibernateTransactionObject
         val sessionHolder = txObject.getSessionHolder()
         val session = sessionHolder.getSession()
+        val phase = transactionObserver.commitPhase()
 
         log.debug("Committing Hibernate Reactive transaction on Session [{}]", session)
 
         // Preserve Spring semantics: an inner participant marking rollback-only fails the outer commit.
         if (sessionHolder.isRollbackOnly && !hasTransactionTimedOut(sessionHolder)) {
-            return runOnVertxContext(sessionHolder.getVertxContext()) {
+            val rollbackError = UnexpectedRollbackException(
+                "Transaction rolled back because it has been marked as rollback-only",
+            )
+            runOnVertxContext(sessionHolder.getVertxContext()) {
                 val reactiveConnection = ReactiveConnectionAccessor.get(session)
                 Uni.createFrom().completionStage(reactiveConnection.rollbackTransaction())
                     .convert().with(UniReactorConverters.toMono())
-            }.then(
-                Mono.error(
-                    UnexpectedRollbackException(
-                        "Transaction rolled back because it has been marked as rollback-only",
-                    ),
-                ),
-            )
-        }
-
-        return runOnVertxContext(sessionHolder.getVertxContext()) {
-            val reactiveConnection = ReactiveConnectionAccessor.get(session)
-            completeTransaction(sessionHolder, session, reactiveConnection)
-                .convert().with(UniReactorConverters.toMono())
+            }
+                .doOnSuccess {
+                    phase.onRolledBack(cause = "rollback_only", timedOut = false, error = rollbackError)
+                }
+                .doOnError { error ->
+                    phase.onError(cause = "rollback_only", timedOut = false, error = error)
+                }
+                .doOnCancel { phase.onCancel() }
+                .then(Mono.error(rollbackError))
+        } else {
+            val failureSink = AtomicReference<CommitFailure?>()
+            runOnVertxContext(sessionHolder.getVertxContext()) {
+                val reactiveConnection = ReactiveConnectionAccessor.get(session)
+                completeTransaction(sessionHolder, session, reactiveConnection, failureSink)
+                    .convert().with(UniReactorConverters.toMono())
+            }
+                .doOnSuccess { phase.onCommitted() }
+                .doOnError { error ->
+                    val failure = failureSink.get()
+                    when {
+                        failure == null -> phase.onError(cause = "commit_error", timedOut = false, error = error)
+                        failure.rolledBack -> phase.onRolledBack(failure.cause, failure.timedOut, error)
+                        else -> phase.onError(failure.cause, failure.timedOut, error)
+                    }
+                }
+                .doOnCancel { phase.onCancel() }
         }
     }
 
@@ -169,9 +210,10 @@ internal class HibernateReactiveTransactionManager(
         sessionHolder: MutinySessionHolder,
         session: Mutiny.Session,
         reactiveConnection: ReactiveConnection,
+        failureSink: AtomicReference<CommitFailure?>? = null,
     ): Uni<Void> {
         if (hasTransactionTimedOut(sessionHolder)) {
-            return rollbackTimedOutTransaction(sessionHolder, reactiveConnection)
+            return rollbackTimedOutTransaction(sessionHolder, reactiveConnection, failureSink = failureSink)
         }
 
         // Apply the remaining deadline to statements before flushing pending changes.
@@ -181,21 +223,24 @@ internal class HibernateReactiveTransactionManager(
             .onFailure()
             .recoverWithUni { error ->
                 if (hasTransactionTimedOut(sessionHolder)) {
-                    rollbackTimedOutTransaction(sessionHolder, reactiveConnection, error)
+                    rollbackTimedOutTransaction(sessionHolder, reactiveConnection, error, failureSink)
                 } else {
-                    rollbackAfterCommitPreparationFailure(reactiveConnection, error)
+                    rollbackAfterCommitPreparationFailure(reactiveConnection, error, failureSink)
                 }
             }
             .chain { _: Void? ->
                 if (hasTransactionTimedOut(sessionHolder)) {
-                    rollbackTimedOutTransaction(sessionHolder, reactiveConnection)
+                    rollbackTimedOutTransaction(sessionHolder, reactiveConnection, failureSink = failureSink)
                 } else {
                     Uni.createFrom().completionStage(reactiveConnection.commitTransaction())
                         .onFailure()
                         .recoverWithUni { error ->
                             if (hasTransactionTimedOut(sessionHolder)) {
-                                rollbackTimedOutTransaction(sessionHolder, reactiveConnection, error)
+                                rollbackTimedOutTransaction(sessionHolder, reactiveConnection, error, failureSink)
                             } else {
+                                failureSink?.set(
+                                    CommitFailure(cause = "commit_error", timedOut = false, rolledBack = false),
+                                )
                                 Uni.createFrom().failure(error)
                             }
                         }
@@ -211,8 +256,12 @@ internal class HibernateReactiveTransactionManager(
         sessionHolder: MutinySessionHolder,
         reactiveConnection: ReactiveConnection,
         cause: Throwable? = null,
+        failureSink: AtomicReference<CommitFailure?>? = null,
     ): Uni<Void> {
-        sessionHolder.markTransactionTimedOut()
+        if (sessionHolder.markTransactionTimedOut()) {
+            persistenceObserver.onTransactionTimeout()
+        }
+        failureSink?.set(CommitFailure(cause = "timeout", timedOut = true, rolledBack = true))
         val timeout = if (cause == null) {
             TransactionTimedOutException(
                 "Hibernate Reactive transaction exceeded its configured timeout",
@@ -234,25 +283,38 @@ internal class HibernateReactiveTransactionManager(
     private fun rollbackAfterCommitPreparationFailure(
         reactiveConnection: ReactiveConnection,
         error: Throwable,
-    ): Uni<Void> =
-        Uni.createFrom().completionStage(reactiveConnection.rollbackTransaction())
+        failureSink: AtomicReference<CommitFailure?>? = null,
+    ): Uni<Void> {
+        failureSink?.set(CommitFailure(cause = "flush_error", timedOut = false, rolledBack = true))
+        return Uni.createFrom().completionStage(reactiveConnection.rollbackTransaction())
             .chain { _: Void? -> Uni.createFrom().failure(error) }
+    }
 
     override fun doRollback(
         synchronizationManager: TransactionSynchronizationManager,
         status: GenericReactiveTransaction,
-    ): Mono<Void> {
+    ): Mono<Void> = Mono.defer {
         val txObject = status.transaction as HibernateTransactionObject
         val sessionHolder = txObject.getSessionHolder()
         val session = sessionHolder.getSession()
+        val timedOut = sessionHolder.isTransactionTimedOut()
+        val cause = when {
+            timedOut -> "timeout"
+            sessionHolder.isRollbackOnly -> "rollback_only"
+            else -> "application_error"
+        }
+        val phase = transactionObserver.rollbackPhase(cause, timedOut)
 
         log.debug("Rolling back Hibernate Reactive transaction on Session [{}]", session)
 
-        return runOnVertxContext(sessionHolder.getVertxContext()) {
+        runOnVertxContext(sessionHolder.getVertxContext()) {
             val reactiveConnection = ReactiveConnectionAccessor.get(session)
             Uni.createFrom().completionStage(reactiveConnection.rollbackTransaction())
                 .convert().with(UniReactorConverters.toMono())
         }
+            .doOnSuccess { phase.onSuccess() }
+            .doOnError { error -> phase.onError(error) }
+            .doOnCancel { phase.onCancel() }
     }
 
     override fun doSetRollbackOnly(
@@ -309,6 +371,8 @@ internal class HibernateReactiveTransactionManager(
                 runOnVertxContext(sessionHolder.getVertxContext()) {
                     session.close()
                         .convert().with(UniReactorConverters.toMono())
+                }.doFinally {
+                    persistenceObserver.onSessionClosed()
                 }
             } else {
                 Mono.empty()
@@ -400,4 +464,10 @@ internal class HibernateReactiveTransactionManager(
             currentSessionHolder?.setRollbackOnly()
         }
     }
+
+    internal data class CommitFailure(
+        val cause: String,
+        val timedOut: Boolean,
+        val rolledBack: Boolean,
+    )
 }

@@ -24,6 +24,7 @@ public abstract interface annotation class io/clroot/hibernate/reactive/spring/b
 
 public class io/clroot/hibernate/reactive/spring/boot/transaction/TransactionalAwareSessionProvider : io/clroot/hibernate/reactive/ReactiveSessionOperations {
 	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;)V
+	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
 	public fun fetch (Ljava/lang/Object;Lkotlin/reflect/KProperty1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun fetchAll (Ljava/lang/Object;[Lkotlin/reflect/KProperty1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun fetchFromDetached (Ljava/lang/Object;Ljava/lang/Class;Lkotlin/reflect/KProperty1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
