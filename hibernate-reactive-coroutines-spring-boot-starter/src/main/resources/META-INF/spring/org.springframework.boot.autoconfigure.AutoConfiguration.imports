@@ -3,3 +3,4 @@ io.clroot.hibernate.reactive.spring.boot.observability.HibernateReactiveObservab
 io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveRepositoryAutoConfiguration
 io.clroot.hibernate.reactive.spring.boot.autoconfigure.AuditingAutoConfiguration
 io.clroot.hibernate.reactive.spring.boot.autoconfigure.VertxEventLoopSharingAutoConfiguration
+io.clroot.hibernate.reactive.spring.boot.health.HibernateReactiveHealthContributorAutoConfiguration

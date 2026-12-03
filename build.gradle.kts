@@ -82,6 +82,7 @@ val verifyStarterMainSourceLayout = tasks.register<VerifyStarterSourceLayout>("v
         layout.projectDirectory.dir("hibernate-reactive-coroutines-spring-boot-starter-common/src/main")
     starterSourceDirectories = starterProjects.map { it.layout.projectDirectory.dir("src/main") }
     versionSpecificPaths = setOf(
+        "kotlin/io/clroot/hibernate/reactive/spring/boot/health/HibernateReactiveHealthContributorAutoConfiguration.kt",
         "resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
     )
 }
@@ -92,7 +93,9 @@ val verifyStarterTestSourceLayout = tasks.register<VerifyStarterSourceLayout>("v
     sharedSourceDirectory =
         layout.projectDirectory.dir("hibernate-reactive-coroutines-spring-boot-starter-common/src/test")
     starterSourceDirectories = starterProjects.map { it.layout.projectDirectory.dir("src/test") }
-    versionSpecificPaths = emptySet()
+    versionSpecificPaths = setOf(
+        "kotlin/io/clroot/hibernate/reactive/spring/boot/health/HibernateReactiveHealthContributorAutoConfigurationTest.kt",
+    )
 }
 
 val verifyStarterTestFixtureSourceLayout =
