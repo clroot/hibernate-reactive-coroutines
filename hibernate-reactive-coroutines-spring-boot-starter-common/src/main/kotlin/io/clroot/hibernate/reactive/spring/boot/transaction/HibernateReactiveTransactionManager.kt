@@ -1,5 +1,6 @@
 package io.clroot.hibernate.reactive.spring.boot.transaction
 
+import io.clroot.hibernate.reactive.MutinyBlockingGuard
 import io.clroot.hibernate.reactive.ReactiveSessionContext
 import io.clroot.hibernate.reactive.TransactionMode
 import io.smallrye.mutiny.Uni
@@ -18,6 +19,7 @@ import org.springframework.transaction.reactive.GenericReactiveTransaction
 import org.springframework.transaction.reactive.TransactionSynchronizationManager
 import reactor.core.Disposables
 import reactor.core.publisher.Mono
+import reactor.core.scheduler.Schedulers
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -31,6 +33,10 @@ internal class HibernateReactiveTransactionManager(
 ) : AbstractReactiveTransactionManager(), InitializingBean {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    init {
+        MutinyBlockingGuard.installWithAdditionalCheck { !Schedulers.isInNonBlockingThread() }
+    }
 
     override fun afterPropertiesSet() {
         log.info("HibernateReactiveTransactionManager initialized with Mutiny.SessionFactory")

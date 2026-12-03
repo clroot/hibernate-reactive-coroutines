@@ -1,5 +1,6 @@
 package io.clroot.hibernate.reactive.spring.boot.transaction
 
+import io.clroot.hibernate.reactive.MutinyBlockingGuard
 import io.clroot.hibernate.reactive.ReactiveSessionContext
 import io.clroot.hibernate.reactive.ReactiveSessionOperations
 import io.clroot.hibernate.reactive.ReadOnlyTransactionException
@@ -14,6 +15,7 @@ import org.hibernate.reactive.mutiny.Mutiny
 import org.springframework.transaction.NoTransactionException
 import org.springframework.transaction.TransactionTimedOutException
 import org.springframework.transaction.reactive.TransactionSynchronizationManager
+import reactor.core.scheduler.Schedulers
 import kotlin.reflect.KProperty1
 import kotlin.time.Duration
 
@@ -24,6 +26,10 @@ import kotlin.time.Duration
 public open class TransactionalAwareSessionProvider(
     private val sessionFactory: Mutiny.SessionFactory,
 ) : ReactiveSessionOperations {
+    init {
+        MutinyBlockingGuard.installWithAdditionalCheck { !Schedulers.isInNonBlockingThread() }
+    }
+
     internal val metamodel
         get() = sessionFactory.metamodel
 

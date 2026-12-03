@@ -20,6 +20,10 @@ public class ReadOnlyTransactionException(
 public class ReactiveSessionProvider(
     private val sessionFactory: Mutiny.SessionFactory,
 ) : ReactiveSessionOperations {
+    init {
+        MutinyBlockingGuard.install()
+    }
+
     /**
      * Executes a read using the current session or a new session.
      */

@@ -11,6 +11,11 @@ public final class io/clroot/hibernate/reactive/spring/boot/auditing/ReactiveAud
 	public final fun markModified (Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class io/clroot/hibernate/reactive/spring/boot/autoconfigure/ReactorNonBlockingVertxThreadFactory : io/vertx/core/spi/VertxThreadFactory {
+	public fun <init> ()V
+	public fun newVertxThread (Ljava/lang/Runnable;Ljava/lang/String;ZJLjava/util/concurrent/TimeUnit;)Lio/vertx/core/impl/VertxThread;
+}
+
 public abstract interface annotation class io/clroot/hibernate/reactive/spring/boot/repository/EnableHibernateReactiveRepositories : java/lang/annotation/Annotation {
 	public abstract fun basePackageClasses ()[Ljava/lang/Class;
 	public abstract fun basePackages ()[Ljava/lang/String;
