@@ -20,6 +20,17 @@ public class ReadOnlyTransactionException(
 public class ReactiveSessionProvider(
     private val sessionFactory: Mutiny.SessionFactory,
 ) : ReactiveSessionOperations {
+    @OptIn(InternalHrcApi::class)
+    private var observer: ReactivePersistenceObserver = ReactivePersistenceObserver.NOOP
+
+    @InternalHrcApi
+    public constructor(
+        sessionFactory: Mutiny.SessionFactory,
+        observer: ReactivePersistenceObserver,
+    ) : this(sessionFactory) {
+        this.observer = observer
+    }
+
     init {
         MutinyBlockingGuard.install()
     }
@@ -34,7 +45,7 @@ public class ReactiveSessionProvider(
         } else {
             sessionFactory
                 .withSession { session ->
-                    block(session)
+                    openObservedSession(session, block)
                 }.awaitSuspending()
         }
     }
@@ -59,9 +70,24 @@ public class ReactiveSessionProvider(
             else -> {
                 sessionFactory
                     .withTransaction { session ->
-                        block(session)
+                        openObservedSession(session, block)
                     }.awaitSuspending()
             }
+        }
+    }
+
+    @OptIn(InternalHrcApi::class)
+    @Suppress("TooGenericExceptionCaught")
+    private fun <T> openObservedSession(
+        session: Mutiny.Session,
+        block: (Mutiny.Session) -> Uni<T>,
+    ): Uni<T> {
+        observer.onSessionOpened()
+        return try {
+            block(session).onTermination().invoke(observer::onSessionClosed)
+        } catch (error: Throwable) {
+            observer.onSessionClosed()
+            throw error
         }
     }
 }

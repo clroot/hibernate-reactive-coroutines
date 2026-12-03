@@ -13,6 +13,18 @@ public class RepositoryFactory(
     private val runtimeAdapter: RepositoryRuntimeAdapter = RepositoryRuntimeAdapter.DEFAULT,
     private val entityLifecycle: RepositoryEntityLifecycle = RepositoryEntityLifecycle.NONE,
 ) {
+    private var queryObserver: RepositoryQueryObserver = RepositoryQueryObserver.NOOP
+
+    public constructor(
+        sessionOperations: ReactiveSessionOperations,
+        metamodel: Metamodel,
+        runtimeAdapter: RepositoryRuntimeAdapter,
+        entityLifecycle: RepositoryEntityLifecycle,
+        queryObserver: RepositoryQueryObserver,
+    ) : this(sessionOperations, metamodel, runtimeAdapter, entityLifecycle) {
+        this.queryObserver = queryObserver
+    }
+
     /** Creates a proxy backed by the shared CRUD and query execution runtime. */
     @Suppress("UNCHECKED_CAST")
     public fun <R : Any, T : Any, ID : Any> create(
@@ -31,6 +43,8 @@ public class RepositoryFactory(
             runtimeAdapter = runtimeAdapter,
             entityLifecycle = entityLifecycle,
             entityName = entityName,
+            repositoryName = repositoryInterface.simpleName,
+            queryObserver = queryObserver,
         )
         return Proxy.newProxyInstance(
             repositoryInterface.classLoader,

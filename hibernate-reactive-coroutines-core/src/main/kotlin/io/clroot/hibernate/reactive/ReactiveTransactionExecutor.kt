@@ -30,7 +30,19 @@ public class ReactiveTransactionExecutor(
     private val sessionFactory: Mutiny.SessionFactory,
     private val ambientTransactionProbe: AmbientTransactionProbe? = null,
 ) {
+    @OptIn(InternalHrcApi::class)
+    private var observer: ReactivePersistenceObserver = ReactivePersistenceObserver.NOOP
+
     public constructor(sessionFactory: Mutiny.SessionFactory) : this(sessionFactory, null)
+
+    @InternalHrcApi
+    public constructor(
+        sessionFactory: Mutiny.SessionFactory,
+        ambientTransactionProbe: AmbientTransactionProbe?,
+        observer: ReactivePersistenceObserver,
+    ) : this(sessionFactory, ambientTransactionProbe) {
+        this.observer = observer
+    }
 
     init {
         MutinyBlockingGuard.install()
@@ -118,28 +130,58 @@ public class ReactiveTransactionExecutor(
 
         val effectiveTimeout = calculateEffectiveTimeout(parentContext, ambientTransaction, timeout)
         val callerContext = currentCoroutineContext().minusKey(Job)
+        val joined = parentContext != null || ambientTransaction != null
 
-        return if (parentContext != null || ambientTransaction != null) {
-            // Join the existing transaction with REQUIRED-style propagation.
-            executeWithTimeout(effectiveTimeout) { block() }
-        } else {
-            // Hibernate Reactive sessions must execute on the Vert.x event loop.
+        @OptIn(InternalHrcApi::class)
+        return observer.observeTransactionExecution(mode = mode, joined = joined) {
             executeWithTimeout(effectiveTimeout) {
-                sessionStarter { session ->
-                    val vertxDispatcher = requireVertxContext().dispatcher()
-                    CoroutineScope(callerContext + vertxDispatcher)
-                        .async {
-                            val newContext = ReactiveSessionContext(
-                                session = session,
-                                mode = mode,
-                                timeout = effectiveTimeout,
-                            )
-                            withContext(newContext) {
-                                block()
-                            }
-                        }.asUni()
-                }.awaitSuspending()
+                if (joined) {
+                    // Join the existing transaction with REQUIRED-style propagation.
+                    block()
+                } else {
+                    // Hibernate Reactive sessions must execute on the Vert.x event loop.
+                    sessionStarter { session ->
+                        launchObservedSession(
+                            session = session,
+                            mode = mode,
+                            timeout = effectiveTimeout,
+                            callerContext = callerContext,
+                            block = block,
+                        )
+                    }.awaitSuspending()
+                }
             }
+        }
+    }
+
+    @OptIn(InternalHrcApi::class)
+    @Suppress("TooGenericExceptionCaught")
+    private fun <T> launchObservedSession(
+        session: Mutiny.Session,
+        mode: TransactionMode,
+        timeout: Duration,
+        callerContext: kotlin.coroutines.CoroutineContext,
+        block: suspend () -> T,
+    ): Uni<T> {
+        val vertxDispatcher = requireVertxContext().dispatcher()
+        observer.onSessionOpened()
+        return try {
+            CoroutineScope(callerContext + vertxDispatcher)
+                .async {
+                    val newContext = ReactiveSessionContext(
+                        session = session,
+                        mode = mode,
+                        timeout = timeout,
+                    )
+                    withContext(newContext) {
+                        block()
+                    }
+                }.asUni()
+                .onTermination()
+                .invoke(observer::onSessionClosed)
+        } catch (error: Throwable) {
+            observer.onSessionClosed()
+            throw error
         }
     }
 

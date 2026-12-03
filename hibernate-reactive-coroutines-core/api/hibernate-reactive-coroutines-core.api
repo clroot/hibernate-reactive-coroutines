@@ -24,6 +24,25 @@ public final class io/clroot/hibernate/reactive/MutinyBlockingGuard {
 	public static synthetic fun isVertxEventLoopThread$default (Lio/clroot/hibernate/reactive/MutinyBlockingGuard;Ljava/lang/Thread;ILjava/lang/Object;)Z
 }
 
+public abstract interface class io/clroot/hibernate/reactive/ReactivePersistenceObserver {
+	public static final field Companion Lio/clroot/hibernate/reactive/ReactivePersistenceObserver$Companion;
+	public fun observeTransactionExecution (Lio/clroot/hibernate/reactive/TransactionMode;ZLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun onSessionClosed ()V
+	public fun onSessionOpened ()V
+	public fun onTransactionTimeout ()V
+}
+
+public final class io/clroot/hibernate/reactive/ReactivePersistenceObserver$Companion {
+	public final fun getNOOP ()Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;
+}
+
+public final class io/clroot/hibernate/reactive/ReactivePersistenceObserver$DefaultImpls {
+	public static fun observeTransactionExecution (Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;Lio/clroot/hibernate/reactive/TransactionMode;ZLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun onSessionClosed (Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
+	public static fun onSessionOpened (Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
+	public static fun onTransactionTimeout (Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
+}
+
 public final class io/clroot/hibernate/reactive/ReactiveSessionContext : kotlin/coroutines/AbstractCoroutineContextElement {
 	public static final field Key Lio/clroot/hibernate/reactive/ReactiveSessionContext$Key;
 	public synthetic fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Lio/clroot/hibernate/reactive/TransactionMode;JJILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -53,6 +72,7 @@ public abstract interface class io/clroot/hibernate/reactive/ReactiveSessionOper
 
 public final class io/clroot/hibernate/reactive/ReactiveSessionProvider : io/clroot/hibernate/reactive/ReactiveSessionOperations {
 	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;)V
+	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
 	public fun read (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun write (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -62,6 +82,7 @@ public final class io/clroot/hibernate/reactive/ReactiveTransactionExecutor {
 	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;)V
 	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;Lio/clroot/hibernate/reactive/AmbientTransactionProbe;)V
 	public synthetic fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;Lio/clroot/hibernate/reactive/AmbientTransactionProbe;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lorg/hibernate/reactive/mutiny/Mutiny$SessionFactory;Lio/clroot/hibernate/reactive/AmbientTransactionProbe;Lio/clroot/hibernate/reactive/ReactivePersistenceObserver;)V
 	public final fun readOnly-KLykuaI (JLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun readOnly-KLykuaI$default (Lio/clroot/hibernate/reactive/ReactiveTransactionExecutor;JLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun transactional-KLykuaI (JLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
