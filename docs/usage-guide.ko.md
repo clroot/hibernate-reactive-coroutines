@@ -51,6 +51,9 @@ spring:
 - **관리 클래스 스캔**: `@SpringBootApplication` 패키지에서 `@Entity`, `@Embeddable`,
   `@MappedSuperclass`, `@Converter`(`AttributeConverter`는 `autoApply`가 동작하도록 별도 등록)를
   자동 스캔합니다.
+- **스키마 마이그레이션 순서**: Liquibase, Flyway, Spring SQL 초기화 등 데이터베이스 마이그레이션
+  도구는 Hibernate Reactive가 세션 팩토리를 생성하고 스키마를 검증(`ddl-auto: validate`)하기 전에
+  자동으로 실행됩니다.
 - **방언 설정 생략 가능**: Hibernate가 커넥션 메타데이터에서 방언을 추론할 수 있는 경우
   `spring.jpa.database-platform`을 생략해도 됩니다.
 - **JPA 속성 전달**: `hibernate.reactive.*`를 제외한 `spring.jpa.properties.*` 속성은 모두

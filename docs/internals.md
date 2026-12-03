@@ -330,3 +330,8 @@ Additional auto-configurations:
   `spring.jpa.properties.hibernate.reactive.vertx.share-event-loops=true` in a reactive web app
   and supplies a `ReactorResourceFactory` backed by `VertxLoopResources` before Boot 3/4's Netty
   server auto-configurations run.
+- **Database initialization ordering**: `HibernateReactiveDependsOnDatabaseInitializationDetector`
+  (registered in `META-INF/spring.factories`) reports `org.hibernate.SessionFactory` and
+  `Mutiny.SessionFactory` beans so Spring Boot orders Liquibase, Flyway, and SQL script initializers
+  before session factory creation; `HibernateReactiveAutoConfiguration` also conditionally imports
+  `DatabaseInitializationDependencyConfigurer`.

@@ -3,6 +3,9 @@ spring:
   # The event-loop sharing integration test enables reactive mode explicitly.
   main:
     web-application-type: none
+  # Liquibase is on the test classpath for the schema migration ordering test and disabled here.
+  liquibase:
+    enabled: false
   reactor:
     context-propagation: auto
   jpa:
