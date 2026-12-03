@@ -9,6 +9,8 @@ dependencies {
     api(platform(libs.spring.boot3.bom)) {
         endorseStrictVersions()
     }
+    testImplementation("org.springframework.boot:spring-boot-starter-jdbc")
+    testImplementation("org.liquibase:liquibase-core")
     testFixturesImplementation(platform(libs.spring.boot3.bom)) {
         endorseStrictVersions()
     }
