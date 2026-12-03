@@ -20,8 +20,8 @@ Ktor에서는 Spring 의존성이 없는 경량 플러그인과 Jakarta Data 기
 - **코루틴 CRUD 및 파생 쿼리**: 기본 CRUD와 Spring Data 방식의 메서드 이름 기반 쿼리
   (`findByEmail`, `existsByStatus`, `deleteByEmail`, `First`/`Top`, `IgnoreCase`, 중첩 경로 등)를
   지원하며 기동 시점에 검증합니다.
-- **`@Query`, `@Param`, `@Modifying`**: 이름·위치 파라미터, DTO 생성자 프로젝션, 벌크
-  수정/삭제, 읽기 전용 Native SQL을 지원합니다.
+- **`@Query`, `@Param`, `@Modifying`, `@Lock`**: 이름·위치 파라미터, DTO 생성자 프로젝션,
+  벌크 수정/삭제, 읽기 전용 Native SQL, JPA `LockModeType` 기반 비관적·낙관적 락을 지원합니다.
 - **페이지네이션·정렬·Auditing**: Spring Data(`Page`, `Slice`, `Pageable`)와 Ktor Jakarta Data
   (`Page`, `PageRequest`, `Sort`, `Order`), 그리고 생성/수정 시각과 사용자 자동 기록을 제공합니다.
 - **유연한 트랜잭션**: Spring `@Transactional`(`readOnly`, `timeout`, `isolation`,

@@ -1,10 +1,14 @@
 package io.clroot.hibernate.reactive.spring.boot.repository
 
+import io.clroot.hibernate.reactive.repository.query.Lock
+import io.clroot.hibernate.reactive.repository.query.Modifying
+import io.clroot.hibernate.reactive.repository.query.Param
 import io.clroot.hibernate.reactive.repository.query.Query
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import jakarta.persistence.LockModeType
 
 /**
  * Verifies that invalid declarations fail with clear messages rather than
@@ -89,6 +93,27 @@ class QueryMethodValidationTest : DescribeSpec({
             parse("findWithCte").hql shouldContain "WITH recent"
         }
     }
+
+    describe("@Lock") {
+        it("records LockModeType on valid derived and annotated queries") {
+            parse("findLockedByName").lockMode shouldBe LockModeType.PESSIMISTIC_WRITE
+            parse("findActiveWithReadLock").lockMode shouldBe LockModeType.PESSIMISTIC_READ
+            parse("findByName").lockMode shouldBe null
+        }
+
+        it("rejects @Lock on modifying, native, exists, count, and delete methods") {
+            shouldThrow<IllegalStateException> { parse("lockModifying") }
+                .message shouldContain "@Modifying"
+            shouldThrow<IllegalStateException> { parse("lockNative") }
+                .message shouldContain "native @Query"
+            shouldThrow<IllegalStateException> { parse("existsByName") }
+                .message shouldContain "find queries"
+            shouldThrow<IllegalStateException> { parse("countByName") }
+                .message shouldContain "find queries"
+            shouldThrow<IllegalStateException> { parse("deleteByName") }
+                .message shouldContain "find queries"
+        }
+    }
 })
 
 private class Member(
@@ -130,4 +155,29 @@ private interface MemberRepository {
             "SELECT e FROM Member e WHERE e.id IN (SELECT r.id FROM recent r)",
     )
     suspend fun findWithCte(): List<Member>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun findLockedByName(name: String): Member?
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT e FROM Member e WHERE e.age > 0")
+    suspend fun findActiveWithReadLock(): List<Member>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Modifying
+    @Query("UPDATE Member e SET e.age = 1")
+    suspend fun lockModifying(): Int
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT * FROM member WHERE name = :name", nativeQuery = true)
+    suspend fun lockNative(@Param("name") name: String): Member?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun existsByName(name: String): Boolean
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    suspend fun countByName(name: String): Long
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun deleteByName(name: String): Int
 }

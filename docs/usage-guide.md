@@ -598,6 +598,34 @@ install(HibernateReactive) {
 If `getCurrentAuditor()` returns `null`, auditor fields are left untouched. Bulk `@Modifying` updates
 and native SQL bypass entity lifecycle handling and do not trigger auditing.
 
+### 3.8 @Lock
+
+Annotate derived `find...` methods or HQL `@Query` methods with `@Lock(LockModeType)` to acquire
+pessimistic or optimistic locks at query time across both Spring Boot and Ktor:
+
+```kotlin
+import io.clroot.hibernate.reactive.repository.query.Lock
+import jakarta.persistence.LockModeType
+
+interface AccountRepository : CoroutineCrudRepository<Account, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun findLockedByOwnerId(ownerId: Long): Account?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Account a WHERE a.id = :id")
+    suspend fun findByIdForUpdate(id: Long): Account?
+}
+```
+
+- Write lock modes (`PESSIMISTIC_WRITE`, `PESSIMISTIC_FORCE_INCREMENT`, `OPTIMISTIC_FORCE_INCREMENT`,
+  `WRITE`) run through write session operations and fail with `ReadOnlyTransactionException` inside
+  read-only transactions. Read and optimistic modes (`PESSIMISTIC_READ`, `OPTIMISTIC`, `READ`, `NONE`)
+  can run in read-only transactions.
+- When combined with `Page` queries, the lock mode is applied only to the content query; the `COUNT`
+  query runs unlocked so databases such as PostgreSQL do not reject `FOR UPDATE` alongside `COUNT(*)`.
+- Combining `@Lock` with `@Modifying`, `nativeQuery = true`, or non-`find` derived queries (`exists`,
+  `count`, `delete`) is rejected at startup.
+
 ## 4. Transactions
 
 ### 4.1 ReactiveTransactionExecutor

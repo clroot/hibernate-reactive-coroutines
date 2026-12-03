@@ -592,6 +592,34 @@ install(HibernateReactive) {
 `getCurrentAuditor()`가 `null`을 반환하면 사용자 필드는 변경되지 않습니다. 벌크 `@Modifying`
 쿼리와 Native SQL은 엔티티 생명주기를 거치지 않으므로 Auditing이 적용되지 않습니다.
 
+### 3.8 @Lock
+
+Spring Boot와 Ktor 모두에서 파생 `find...` 쿼리 또는 HQL `@Query` 메서드에 `@Lock(LockModeType)`을
+붙여 비관적 락·낙관적 락을 적용할 수 있습니다.
+
+```kotlin
+import io.clroot.hibernate.reactive.repository.query.Lock
+import jakarta.persistence.LockModeType
+
+interface AccountRepository : CoroutineCrudRepository<Account, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun findLockedByOwnerId(ownerId: Long): Account?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Account a WHERE a.id = :id")
+    suspend fun findByIdForUpdate(id: Long): Account?
+}
+```
+
+- 쓰기 계열 락(`PESSIMISTIC_WRITE`, `PESSIMISTIC_FORCE_INCREMENT`, `OPTIMISTIC_FORCE_INCREMENT`,
+  `WRITE`)은 쓰기 세션을 통해 실행되므로 읽기 전용 트랜잭션 안에서는
+  `ReadOnlyTransactionException`이 발생합니다. 읽기·낙관적 락(`PESSIMISTIC_READ`, `OPTIMISTIC`,
+  `READ`, `NONE`)은 읽기 전용 트랜잭션에서도 실행할 수 있습니다.
+- `Page` 쿼리와 함께 쓰면 본문 조회 쿼리에만 락이 적용되며 `COUNT` 쿼리에는 적용되지 않으므로
+  PostgreSQL 등에서 `COUNT(*)`와 `FOR UPDATE` 충돌이 나지 않습니다.
+- `@Modifying`, `nativeQuery = true`, 또는 `find`가 아닌 파생 쿼리(`exists`, `count`, `delete`)에
+  `@Lock`을 붙이면 기동 시점에 거부됩니다.
+
 ## 4. 트랜잭션
 
 ### 4.1 ReactiveTransactionExecutor

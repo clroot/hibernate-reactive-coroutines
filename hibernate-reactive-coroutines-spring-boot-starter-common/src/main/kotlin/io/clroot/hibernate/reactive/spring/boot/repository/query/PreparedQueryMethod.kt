@@ -7,6 +7,7 @@ import io.clroot.hibernate.reactive.repository.query.derived.ParameterBinding
 import io.clroot.hibernate.reactive.repository.runtime.PreparedRepositoryQuery
 import io.clroot.hibernate.reactive.repository.runtime.RepositoryQueryKind
 import io.clroot.hibernate.reactive.repository.runtime.RepositoryQueryReturnType
+import jakarta.persistence.LockModeType
 import org.springframework.data.repository.query.parser.PartTree
 import java.lang.reflect.Method
 import java.lang.reflect.ParameterizedType
@@ -38,6 +39,7 @@ internal data class PreparedQueryMethod(
     val parameterStyle: ParameterStyle = ParameterStyle.NONE,
     val parameterNames: List<String> = emptyList(),
     val maxResults: Int? = null,
+    val lockMode: LockModeType? = null,
 ) {
     internal val annotatedParameters: QueryParameters by lazy(LazyThreadSafetyMode.PUBLICATION) {
         QueryParameterParser.parse(hql).toSpringParameters()
@@ -155,4 +157,5 @@ internal fun PreparedQueryMethod.toRuntimeQuery(): PreparedRepositoryQuery = Pre
     resultClass = resultClass,
     maxResults = maxResults,
     isDelete = partTree?.isDelete == true,
+    lockMode = lockMode,
 )

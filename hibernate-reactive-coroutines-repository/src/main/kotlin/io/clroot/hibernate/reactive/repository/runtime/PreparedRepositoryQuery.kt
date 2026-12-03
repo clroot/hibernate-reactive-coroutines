@@ -5,6 +5,7 @@ import io.clroot.hibernate.reactive.repository.query.QueryParameterParser
 import io.clroot.hibernate.reactive.repository.query.QueryParameterStyle
 import io.clroot.hibernate.reactive.repository.query.QueryParameters
 import io.clroot.hibernate.reactive.repository.query.derived.ParameterBinding
+import jakarta.persistence.LockModeType
 
 /** Framework-neutral execution metadata prepared by a repository integration at startup. */
 @InternalHrcApi
@@ -23,6 +24,7 @@ public data class PreparedRepositoryQuery(
     public val resultClass: Class<*>? = null,
     public val maxResults: Int? = null,
     public val isDelete: Boolean = false,
+    public val lockMode: LockModeType? = null,
 ) {
     internal val parameters: QueryParameters by lazy(LazyThreadSafetyMode.PUBLICATION) {
         QueryParameterParser.parse(hql)

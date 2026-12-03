@@ -1,10 +1,12 @@
 package io.clroot.hibernate.reactive.test.repository
 
+import io.clroot.hibernate.reactive.repository.query.Lock
 import io.clroot.hibernate.reactive.repository.query.Modifying
 import io.clroot.hibernate.reactive.repository.query.Param
 import io.clroot.hibernate.reactive.repository.query.Query
 import io.clroot.hibernate.reactive.test.entity.TestEntity
 import io.clroot.hibernate.reactive.test.projection.TestEntitySummary
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Slice
@@ -151,4 +153,17 @@ interface TestEntityRepository : CoroutineCrudRepository<TestEntity, Long> {
         @Param("value") value: Int,
         pageable: Pageable,
     ): Slice<TestEntitySummary>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun findLockedByName(name: String): TestEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM TestEntity e WHERE e.name = :name")
+    suspend fun findByNameForUpdate(@Param("name") name: String): TestEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    suspend fun findReadLockedByName(name: String): TestEntity?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    suspend fun findLockedAllByValue(value: Int, pageable: Pageable): Page<TestEntity>
 }
