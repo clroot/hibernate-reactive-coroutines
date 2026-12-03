@@ -23,6 +23,7 @@ import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
 import io.mockk.verifyOrder
+import io.smallrye.mutiny.Uni
 import io.vertx.core.Future
 import io.vertx.core.Vertx
 import org.hibernate.reactive.common.spi.Implementor
@@ -31,6 +32,8 @@ import org.hibernate.reactive.vertx.VertxInstance
 import org.hibernate.reactive.vertx.impl.ProvidedVertxInstance
 import org.hibernate.service.ServiceRegistry
 import java.lang.reflect.Proxy
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 class HibernateReactivePluginTest : DescribeSpec({
     describe("resource ownership") {
@@ -207,6 +210,36 @@ class HibernateReactivePluginTest : DescribeSpec({
                 }
 
                 verify(exactly = 0) { sessionFactory.close() }
+            } finally {
+                vertx.close().toCompletionStage().toCompletableFuture().join()
+            }
+        }
+
+        it("rejects blocking Mutiny calls on Vert.x event loops once installed") {
+            val sessionFactory = mockk<Mutiny.SessionFactory>(relaxed = true)
+            val vertx = Vertx.vertx()
+            every { sessionFactory.close() } just runs
+
+            try {
+                testApplication {
+                    application {
+                        install(HibernateReactive) {
+                            this.sessionFactory = sessionFactory
+                            this.vertx = vertx
+                        }
+                    }
+                    startApplication()
+                }
+
+                val thrown = CompletableFuture<Throwable?>()
+                vertx.runOnContext {
+                    thrown.complete(
+                        runCatching {
+                            Uni.createFrom().item(1).await().indefinitely()
+                        }.exceptionOrNull(),
+                    )
+                }
+                (thrown.get(5, TimeUnit.SECONDS) is IllegalStateException) shouldBe true
             } finally {
                 vertx.close().toCompletionStage().toCompletableFuture().join()
             }
