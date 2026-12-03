@@ -844,6 +844,8 @@ checker ([section 1.3](#13-vertx-instance)).
 
 ## 7. Observability (Spring Boot only)
 
+### 7.1 Micrometer Observations & Metrics
+
 When `io.micrometer:micrometer-core` (for example via `spring-boot-starter-actuator`) and an
 `ObservationRegistry` bean are present on the classpath, the Spring Boot starters automatically
 register Micrometer `Observation` instrumentation and metrics for transactions, sessions, and
@@ -871,3 +873,29 @@ spring:
 | `hibernate.reactive.repository.query` | Observation / Timer | Suspended repository method execution | `repository`, `method`, `kind` (`crud`, `derived`, `annotated`, `pagination`), `outcome` (`success`, `error`) |
 | `hibernate.reactive.sessions.open` | Gauge | Current number of open `Mutiny.Session` instances (registered when `MeterRegistry` is present) | — |
 | `hibernate.reactive.transaction.timeouts` | Counter | Number of Hibernate Reactive transactions that timed out (registered when `MeterRegistry` is present) | — |
+
+### 7.2 Health Indicator
+
+When Spring Boot Actuator (`spring-boot-starter-actuator`) is on the classpath, the starter
+automatically registers `hibernateReactiveHealthIndicator` (a `ReactiveHealthIndicator`) against
+`Mutiny.SessionFactory`. It verifies reactive database connectivity non-blockingly and exposes
+`database` (when available from Hibernate's `JdbcServices` dialect) and `validationQuery` details.
+
+```yaml
+spring:
+  jpa:
+    properties:
+      hibernate:
+        reactive:
+          health:
+            validation-query: SELECT 1
+            timeout: 5s
+
+management:
+  health:
+    hibernateReactive:
+      enabled: true
+```
+
+Set `management.health.hibernateReactive.enabled=false` to disable the health indicator, or define
+your own `hibernateReactiveHealthIndicator` bean to replace it.

@@ -340,3 +340,7 @@ Additional auto-configurations:
   not `false`), registering `MicrometerHibernateReactiveObserver` to implement the Micrometer-free
   `@InternalHrcApi` hooks (`ReactivePersistenceObserver`, `RepositoryQueryObserver`) and
   `TransactionManagerObserver`.
+- **Health indicator**: `HibernateReactiveHealthProbe` runs the configured native validation query
+  with a reactive timeout against `Mutiny.SessionFactory`. Each versioned starter supplies a thin
+  `HibernateReactiveHealthContributorAutoConfiguration` targeting Boot 3 (`actuate.health`) or
+  Boot 4 (`boot.health.contributor`).

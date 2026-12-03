@@ -337,3 +337,7 @@ FROM Entity e WHERE (e.status = :p0 AND e.name LIKE :p1 ESCAPE '\') ORDER BY e.c
   `MicrometerHibernateReactiveObserver`를 등록합니다. 이 구현체는 Micrometer 의존성이 없는
   `@InternalHrcApi` 훅(`ReactivePersistenceObserver`, `RepositoryQueryObserver`)과
   `TransactionManagerObserver`에 연결됩니다.
+- **헬스 인디케이터**: `HibernateReactiveHealthProbe`는 `Mutiny.SessionFactory`에 설정된 네이티브
+  검증 쿼리를 리액티브 타임아웃과 함께 실행합니다. 각 스타터 모듈은 Boot 3(`actuate.health`)과
+  Boot 4(`boot.health.contributor`) 패키지에 맞춘 `HibernateReactiveHealthContributorAutoConfiguration`을
+  제공합니다.
