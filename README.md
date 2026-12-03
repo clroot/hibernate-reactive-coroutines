@@ -2,35 +2,44 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.clroot/hibernate-reactive-coroutines-core.svg)](https://central.sonatype.com/artifact/io.clroot/hibernate-reactive-coroutines-core)
 [![CI](https://github.com/clroot/hibernate-reactive-coroutines/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/clroot/hibernate-reactive-coroutines/actions/workflows/ci.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.10-blue.svg)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg)](https://kotlinlang.org)
 [![Hibernate Reactive](https://img.shields.io/badge/Hibernate%20Reactive-4.5.12-green.svg)](https://hibernate.org/reactive/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5%20%7C%204.0-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![Ktor](https://img.shields.io/badge/Ktor-3.5-purple.svg)](https://ktor.io)
 
 **English** | [한국어](README.ko.md)
 
-> Coroutine-first repositories and transactions for Hibernate Reactive.
+> Coroutine-first repositories and transaction management for Hibernate Reactive.
 
-Write `suspend` functions and `Flow`s. Repository `Flow`s are cold but not streaming: collection
-loads the complete query result into memory before emitting it. Never touch `Uni` or `CompletionStage`.
-Spring Boot apps get auto-configuration out of the box; Ktor apps get a plugin with explicit wiring.
+Write idiomatic `suspend` functions and `Flow`s without touching `Uni` or `CompletionStage`.
+Spring Boot applications get full auto-configuration, `@Transactional`, and Spring Data repositories;
+Ktor applications get a lightweight, Spring-free plugin with explicit wiring and Jakarta Data-based
+repositories.
 
 ## Features
 
-- Coroutine CRUD plus Spring Data-style derived queries such as `findByEmail` and `existsByStatus`
-- JPQL/HQL and native SQL via `@Query`, `@Param`, and `@Modifying`
-- Pagination, sorting, and auditing with automatic created/modified timestamps
-- Spring `@Transactional` support, or an explicit `ReactiveTransactionExecutor` when you want control
-- First-class integrations for Spring Boot 3/4 and Ktor 3
-- Runnable [Spring Boot](examples/spring-boot) and [Ktor](examples/ktor) application demos that
-  exercise transactions, auditing, pagination, and association fetching in CI
+- **Coroutine CRUD & Derived Queries**: Standard CRUD operations plus Spring Data-style derived
+  method names (`findByEmail`, `existsByStatus`, `deleteByEmail`, `First`/`Top`, `IgnoreCase`,
+  nested paths) validated at startup.
+- **`@Query`, `@Param`, & `@Modifying`**: JPQL/HQL and read-only native SQL queries with named or
+  positional parameters, DTO constructor projections, and bulk updates/deletes.
+- **Pagination, Sorting, & Auditing**: `Page`/`Slice`/`Pageable` on Spring Data,
+  `Page`/`PageRequest`/`Sort`/`Order` on Ktor (Jakarta Data), and automatic auditing for
+  timestamps and user IDs.
+- **Flexible Transactions**: Spring `@Transactional` (including `readOnly`, `timeout`,
+  `isolation`, and `@TransactionalEventListener`) and framework-neutral
+  `ReactiveTransactionExecutor` (`transactional {}` / `readOnly {}`).
+- **Vert.x Event-Loop Safety**: Automatic Vert.x context affinity plus an optional BlockHound
+  module to catch accidental blocking calls in tests.
+- **CI-Verified Examples**: Runnable [Spring Boot](examples/spring-boot/README.md) and
+  [Ktor](examples/ktor/README.md) demos exercised against PostgreSQL on every build.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    App["Application<br/>suspend functions"] --> Spring["Spring Boot<br/>auto-configuration · @Transactional"]
-    App --> Ktor["Ktor<br/>explicit registration · transaction executor"]
+    App["Application<br/>suspend functions"] --> Spring["Spring Boot 3.5 / 4.0<br/>auto-configuration · @Transactional"]
+    App --> Ktor["Ktor 3.5<br/>application plugin · explicit wiring"]
     Spring --> Repository
     Ktor --> Repository
 
@@ -42,40 +51,50 @@ flowchart TB
 
     Core --> Hibernate["Hibernate Reactive · Mutiny"]
     Hibernate --> Vertx["Vert.x SQL Client"]
-    Vertx --> Database[("PostgreSQL / MySQL")]
+    Vertx --> Database[("PostgreSQL / MySQL / MariaDB")]
 ```
 
-Sessions and transactions travel with the coroutine context. Hibernate Reactive and Vert.x handle
-the actual database I/O, so nothing blocks along the way.
+Sessions and transactions travel with the coroutine context (`ReactiveSessionContext`) or Spring's
+Reactor context. Hibernate Reactive and Vert.x perform database I/O without blocking threads.
 
-## Installation
+## Modules & Installation
 
-| Environment | Module |
-| --- | --- |
-| Spring Boot 3 | `hibernate-reactive-coroutines-spring-boot-starter` |
-| Spring Boot 4 | `hibernate-reactive-coroutines-spring-boot-starter-boot4` |
-| Ktor 3 | `hibernate-reactive-coroutines-ktor` |
+| Module | Purpose | Use when |
+| --- | --- | --- |
+| `hibernate-reactive-coroutines-spring-boot-starter` | Spring Boot 3.5 auto-configuration, `@Transactional`, Spring Data | Using Spring Boot 3.5.x |
+| `hibernate-reactive-coroutines-spring-boot-starter-boot4` | Spring Boot 4.0 auto-configuration, `@Transactional`, Spring Data | Using Spring Boot 4.0.x |
+| `hibernate-reactive-coroutines-ktor` | Ktor 3.5 plugin, optional `ktor-server-di`, Jakarta Data contract | Using Ktor 3.5.x (no Spring runtime) |
+| `hibernate-reactive-coroutines-blockhound` | Registers Vert.x event loops with BlockHound | Detecting blocking calls in tests |
+| `hibernate-reactive-coroutines-core` | Session & transaction primitives (`ReactiveTransactionExecutor`) | Direct/custom integration (transitive) |
+| `hibernate-reactive-coroutines-repository` | Shared query compiler & repository proxy runtime | Transitive via starters or Ktor |
 
 ```kotlin
 val hrcVersion = "2.1.0"
 
 dependencies {
-    // Pick the module that matches your stack.
+    // Pick the integration module for your stack:
     implementation("io.clroot:hibernate-reactive-coroutines-spring-boot-starter:$hrcVersion")
     // implementation("io.clroot:hibernate-reactive-coroutines-spring-boot-starter-boot4:$hrcVersion")
     // implementation("io.clroot:hibernate-reactive-coroutines-ktor:$hrcVersion")
 
-    runtimeOnly("io.vertx:vertx-pg-client:5.1.5")
+    // Reactive database driver (e.g., PostgreSQL):
+    runtimeOnly("io.vertx:vertx-pg-client:5.1.10")
+    // If using Ktor with PostgreSQL SCRAM authentication, also add:
+    // runtimeOnly("com.ongres.scram:scram-client:3.4")
+
+    // Optional: detect blocking calls on Vert.x event loops in tests
+    testImplementation("io.clroot:hibernate-reactive-coroutines-blockhound:$hrcVersion")
 }
 ```
 
-Check the Maven Central badge above for the latest release.
-Requires Java 21+. Supports Spring Boot 3.5.x and 4.x, and Ktor 3.5.x.
+Requires **Java 21+**. Supports **Spring Boot 3.5.x / 4.0.x**, **Ktor 3.5.x**, and
+**Hibernate Reactive 4.5.x**. Check the Maven Central badge above for the latest release.
 
 ## Spring Boot Quick Start
 
-`User` is a plain JPA entity. The starter scans for interfaces that extend Spring Data's
-`CoroutineCrudRepository` and registers them as beans, so there is no need for `@Repository`.
+`User` is a standard JPA entity (`@Entity`). The starter scans the `@SpringBootApplication`
+package for interfaces extending Spring Data's `CoroutineCrudRepository` and registers them as
+beans automatically—no `@Repository` annotation needed.
 
 ```kotlin
 import io.clroot.hibernate.reactive.repository.query.Query
@@ -112,19 +131,28 @@ spring:
       ddl-auto: validate
 ```
 
-The starter wires up everything else: repository beans, the `SessionFactory`, the Vert.x instance,
-and the transaction manager.
+The starter configures the `Vertx` instance, `SessionFactory` / `Mutiny.SessionFactory`,
+`HibernateReactiveTransactionManager`, `ReactiveTransactionExecutor`, `TransactionalEventPublisher`,
+and all repository beans.
 
 ## Ktor Quick Start
 
-Ktor has no Spring Data, so repositories extend this library's own `CoroutineCrudRepository` and
-are registered with the plugin by hand.
+Ktor has no Spring Data dependency, so repositories extend this library's own
+`CoroutineCrudRepository` and are registered explicitly on the `HibernateReactive` plugin.
 
 ```kotlin
 import io.clroot.hibernate.reactive.ktor.HibernateReactive
 import io.clroot.hibernate.reactive.ktor.hibernateRepository
 import io.clroot.hibernate.reactive.ktor.hibernateTransactionExecutor
 import io.clroot.hibernate.reactive.repository.CoroutineCrudRepository
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
 
 interface UserRepository : CoroutineCrudRepository<User, Long> {
     suspend fun findByEmail(email: String): User?
@@ -151,34 +179,53 @@ fun Application.module() {
             call.respond(saved)
         }
         get("/users/{email}") {
-            val found = tx.readOnly { users.findByEmail(call.parameters["email"]!!) }
+            val email = call.parameters["email"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+            val found = tx.readOnly { users.findByEmail(email) }
             call.respond(found ?: HttpStatusCode.NotFound)
         }
     }
 }
 ```
 
-The plugin never opens a transaction on its own. Wrap each unit of work in `transactional {}` or
-`readOnly {}`, as in the routes above.
+The Ktor plugin never opens a transaction per HTTP request. Wrap multi-step work in
+`tx.transactional {}` or `tx.readOnly {}`.
 
-## Good to Know
+## Key Constraints & Good to Know
 
-- There is no synchronous lazy loading in Hibernate Reactive. Fetch associations up front with a
-  fetch join, or call `fetch()` explicitly.
-- `Propagation.REQUIRES_NEW` works when it starts a top-level transaction. Nested
-  `REQUIRES_NEW` is unsupported: the parent keeps one connection while the child requests another,
-  which can exhaust the pool. The implementation does not reject nested use at runtime.
-- Keep blocking I/O out of transaction blocks. The BlockHound module catches accidental blocking
-  calls in your tests.
-- Spring Boot 3 (Spring Framework 6) cannot run Hibernate ORM 7, so this starter and
-  `spring-boot-starter-data-jpa` cannot share a Boot 3 application. Either split the two persistence
-  stacks into separate modules or move to Spring Boot 4.
+- **`Flow` is cold, not streaming**: Repository `Flow<T>` methods (`findAll()`, `findAllById()`,
+  `saveAll()`) load the complete result into memory before emitting items. Use pagination for large
+  datasets.
+- **No synchronous lazy loading**: Touching an uninitialized association raises `HR000056`
+  (collection) or `HR000037` (entity). Load associations with `LEFT JOIN FETCH` or, on Spring Boot,
+  `TransactionalAwareSessionProvider.fetch()` / `fetchAll()`.
+- **No nested `Propagation.REQUIRES_NEW`**: Top-level `REQUIRES_NEW` works, but nested calls hold
+  the parent connection while acquiring a second one and can exhaust the pool. Use
+  `TransactionalEventPublisher` + `@TransactionalEventListener` for post-commit work instead.
+- **Never block event-loop threads**: Transaction blocks execute on Vert.x event loops. Keep
+  blocking I/O and `launch`/`async` dispatcher switches out of transaction blocks, and verify with
+  the BlockHound module in tests.
+- **Spring Boot 3 coexistence**: Spring Framework 6 cannot run Hibernate ORM 7, so
+  `hibernate-reactive-coroutines-spring-boot-starter` cannot share a Boot 3 application with
+  `spring-boot-starter-data-jpa`. Split persistence into separate modules or upgrade to Spring
+  Boot 4.
 
 ## Documentation
 
-- [Usage Guide](docs/usage-guide.md): configuration, queries, transactions, and the Spring/Ktor APIs
-- [Migration Guide](docs/migration.md): what carries over from Spring Data JPA, and what changes
-- [Internals](docs/internals.md): how sessions, transactions, and the repository runtime fit together
+- [Usage Guide](docs/usage-guide.md) — Spring Boot & Ktor setup, SSL, event-loop sharing,
+  repositories, derived queries, `@Query`, transactions, timeouts/isolation, association fetching,
+  and BlockHound
+- [Migration Guide](docs/migration.md) — Spring Data JPA compatibility matrix, step-by-step
+  migration, behavioral differences, and checklist
+- [Internals](docs/internals.md) — module architecture, coroutine session propagation, Vert.x
+  thread affinity, transaction lifecycle, and repository proxy runtime
+- Examples: [Spring Boot](examples/spring-boot/README.md) · [Ktor](examples/ktor/README.md)
+
+## Contributing
+
+Issues, pull requests, and commits follow the repository conventions in
+[`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/),
+[`.github/pull_request_template.md`](.github/pull_request_template.md), and
+[`.gitmessage`](.gitmessage).
 
 ## License
 

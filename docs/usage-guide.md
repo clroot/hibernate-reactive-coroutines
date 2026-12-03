@@ -1,15 +1,31 @@
 # Usage Guide
 
+**English** | [한국어](usage-guide.ko.md)
+
 Start with the setup chapter for your framework: [Spring Boot](#1-spring-boot-setup) or
-[Ktor](#2-ktor-setup). Everything from [chapter 3](#3-repositories) onward applies to both, and
-sections that only apply to one framework say so in their heading.
+[Ktor](#2-ktor-setup). Everything from [chapter 3](#3-repositories) onward applies to both
+integrations, and framework-specific sections state so in their headings.
+
+## Table of Contents
+
+- [1. Spring Boot Setup](#1-spring-boot-setup)
+- [2. Ktor Setup](#2-ktor-setup)
+- [3. Repositories](#3-repositories)
+- [4. Transactions](#4-transactions)
+- [5. Loading Associations](#5-loading-associations)
+- [6. Detecting Blocking Calls](#6-detecting-blocking-calls)
 
 ## 1. Spring Boot Setup
 
-### 1.1 Basics
+### 1.1 Basics & Managed Classes
 
-The starter reads the usual `spring.datasource` and `spring.jpa` properties and translates the
-JDBC URL into the Vert.x form for you. Library-specific settings live under
+Choose the starter matching your Spring Boot major version:
+
+- **Spring Boot 3.5.x**: `io.clroot:hibernate-reactive-coroutines-spring-boot-starter`
+- **Spring Boot 4.0.x**: `io.clroot:hibernate-reactive-coroutines-spring-boot-starter-boot4`
+
+The starter reads standard `spring.datasource` and `spring.jpa` properties and translates the JDBC
+URL into Vert.x form (`jdbc:` is stripped). Library-specific properties live under
 `spring.jpa.properties.hibernate.reactive`.
 
 ```yaml
@@ -32,37 +48,48 @@ spring:
           trust-certificate: /run/secrets/postgres-ca.pem
 ```
 
+- **Managed class scanning**: The starter scans the `@SpringBootApplication` packages for
+  `@Entity`, `@Embeddable`, `@MappedSuperclass`, and `@Converter` (registering `AttributeConverter`
+  implementations with `autoApply` support).
+- **Optional dialect**: `spring.jpa.database-platform` is optional when Hibernate can infer the
+  dialect from connection metadata.
+- **JPA property passthrough**: All properties under `spring.jpa.properties.*` (except
+  `hibernate.reactive.*`) are forwarded to Hibernate `Configuration` and override calculated
+  defaults. Common properties such as `hibernate.default_batch_fetch_size`,
+  `hibernate.jdbc.batch_size`, `hibernate.physical_naming_strategy`, `hibernate.jdbc.time_zone`,
+  and `hibernate.cache.*` are included in `spring-configuration-metadata.json` for IDE completion.
+
 ### 1.2 Connection Pool
 
 | Property | Description | Default |
 | --- | --- | --- |
-| `pool-size` | Maximum pool size | 10 |
-| `connect-timeout` | How long to wait for a connection (ms) | Vert.x default |
-| `idle-timeout` | How long an idle connection stays in the pool (ms) | Vert.x default |
+| `pool-size` | Maximum connection pool size | `10` |
+| `connect-timeout` | Maximum wait time for a connection (ms) | Vert.x default |
+| `idle-timeout` | Maximum idle connection lifetime (ms) | Vert.x default |
 | `max-wait-queue-size` | Maximum number of requests waiting for a connection | Vert.x default |
 
-Set `connect-timeout` and `max-wait-queue-size` together in production. Leave both unset and the
-wait queue is unbounded: when the database slows down, requests pile up instead of failing fast,
-and the whole application stalls.
+Set `connect-timeout` and `max-wait-queue-size` together in production. If both are unset, the wait
+queue is unbounded: when the database slows down, requests pile up instead of failing fast and can
+stall the application.
 
 ### 1.3 Vert.x Instance
 
-The starter creates a Vert.x instance and exposes it as a `Vertx` bean. If your application
-defines its own `Vertx` bean, the starter reuses it, so the whole app shares a single Vert.x.
+The starter creates a `Vertx` instance and exposes it as a `Vertx` bean. If your application defines
+its own `Vertx` bean, the starter reuses it so the whole application shares one Vert.x instance.
 
-The settings below go under `spring.jpa.properties.hibernate.reactive.vertx` and only take effect
-when the starter creates the instance.
+The settings below go under `spring.jpa.properties.hibernate.reactive.vertx` and apply only when the
+starter creates the `Vertx` bean:
 
 | Property | Description | Default |
 | --- | --- | --- |
 | `event-loop-pool-size` | Number of event-loop threads | 2 × CPU cores |
-| `max-event-loop-execute-time` | How long a loop may be held before the blocked-thread checker warns | 2s |
-| `blocked-thread-check-interval` | How often the blocked-thread checker runs | 1s |
-| `warning-exception-time` | Hold time after which the warning includes a stack trace | 5s |
+| `max-event-loop-execute-time` | Hold time before the blocked-thread checker warns | `2s` |
+| `blocked-thread-check-interval` | Interval between blocked-thread checks | `1s` |
+| `warning-exception-time` | Hold time after which warnings include a stack trace | `5s` |
 
-Durations use Spring's syntax (`500ms`, `2s`). Transaction blocks run on these event loops, so
-lowering the two time thresholds in production makes any accidental blocking call, and its
-location, show up in the logs right away.
+Durations use Spring duration syntax (`500ms`, `2s`). Transaction blocks run on these event loops, so
+lowering the threshold durations in production surfaces accidental blocking calls and their stack
+traces immediately.
 
 ```yaml
 spring:
@@ -78,9 +105,9 @@ spring:
 
 ### 1.4 Sharing Event Loops
 
-In a WebFlux application, reactor-netty and Vert.x each spin up their own event-loop pool by
-default. Set `share-event-loops: true` and the embedded Netty server runs on the Vert.x event loops
-instead, so HTTP handling and database I/O share one thread pool.
+In a WebFlux application, reactor-netty and Vert.x run separate event-loop pools by default. Set
+`share-event-loops: true` to run the embedded Netty web server on the Vert.x event loops so HTTP
+handling and database I/O share one thread pool.
 
 ```yaml
 spring:
@@ -92,43 +119,46 @@ spring:
             share-event-loops: true
 ```
 
-Requests then start on a Vert.x thread, which removes the thread hop on entering a transaction and
-extends the blocked-thread checker and BlockHound ([chapter 6](#6-detecting-blocking-calls)) to the
-web layer. If your application defines its own `ReactorResourceFactory` bean, that bean wins.
+Requests start directly on a Vert.x event-loop thread, eliminating the thread switch when entering
+a transaction and extending the blocked-thread checker and BlockHound
+([chapter 6](#6-detecting-blocking-calls)) to the web layer. If your application defines its own
+`ReactorResourceFactory` bean, that bean wins.
 
-**There is a trade-off.** With separate pools, a blocking call inside a transaction only stalls the
-database layer. With shared loops, the same mistake freezes every HTTP connection on that loop,
-health checks included. Before enabling it, prove there are no blocking calls with BlockHound in
-tests, and lower the blocked-thread checker thresholds in production.
+> [!WARNING]
+> With separate pools, a blocking call inside a transaction stalls only the database layer. With
+> shared event loops, the same mistake stalls every HTTP connection on that loop, including health
+> checks. Verify blocking-call safety with BlockHound in tests and tighten the blocked-thread
+> checker thresholds before enabling this in production.
 
 ### 1.5 SSL
 
 | `ssl-mode` | Behavior |
 | --- | --- |
 | `disable` | No SSL (default). |
-| `allow` | SSL only if the server demands it. |
+| `allow` | Use SSL only if the server requires it. |
 | `prefer` | Try SSL first, fall back to plaintext. |
 | `require` | SSL required; certificate verified against the JVM default trust store. |
-| `verify-ca` | SSL required; certificate verified against the CA in `trust-certificate`. |
-| `verify-full` | `verify-ca` plus hostname verification. |
+| `verify-ca` | SSL required; certificate verified against the PEM CA in `trust-certificate`. |
+| `verify-full` | `verify-ca` plus HTTPS hostname verification. |
 
-`verify-ca` and `verify-full` require `trust-certificate`, the path to a PEM CA certificate. A
-misconfiguration fails startup rather than silently downgrading to plaintext.
+`verify-ca` and `verify-full` require `trust-certificate` (path to a PEM CA certificate). Any TLS
+configuration error aborts startup instead of downgrading to plaintext.
 
-The `sslmode` and `currentSchema` parameters of a JDBC URL are still honored. They are moved into
-Hibernate settings and stripped from the Vert.x URL; other parameters pass through untouched.
+A non-`disable` `spring.jpa.properties.hibernate.reactive.ssl-mode` takes precedence over the JDBC
+URL `sslmode` query parameter. On PostgreSQL URLs, `sslmode` and `currentSchema` are extracted into
+Hibernate settings and stripped from the Vert.x URL; other query parameters pass through untouched.
 
 ### 1.6 Repository Scanning
 
-The starter scans the `@SpringBootApplication` package for interfaces that extend
-`CoroutineCrudRepository` and registers them as beans. No `@Repository` needed.
+The starter scans the `@SpringBootApplication` package for interfaces extending Spring Data's
+`CoroutineCrudRepository` and registers them as beans automatically without requiring `@Repository`.
 
 ```kotlin
 // Default: scan from the @SpringBootApplication package.
 @SpringBootApplication
 class MyApplication
 
-// Scan a different package.
+// Scan specific packages instead.
 @SpringBootApplication
 @EnableHibernateReactiveRepositories(basePackages = ["com.example.repository"])
 class MyApplication
@@ -136,8 +166,17 @@ class MyApplication
 
 ## 2. Ktor Setup
 
-Add `io.clroot:hibernate-reactive-coroutines-ktor` and the Vert.x client for your database. Ktor
-3.5 is supported, and there is no runtime dependency on Spring.
+Add `io.clroot:hibernate-reactive-coroutines-ktor` and the Vert.x SQL client for your database.
+Ktor 3.5 is supported with zero runtime dependency on Spring.
+
+```kotlin
+dependencies {
+    implementation("io.clroot:hibernate-reactive-coroutines-ktor:2.1.0")
+    runtimeOnly("io.vertx:vertx-pg-client:5.1.10")
+    // Required when connecting to PostgreSQL with SCRAM authentication:
+    runtimeOnly("com.ongres.scram:scram-client:3.4")
+}
+```
 
 ### 2.1 Installing the Plugin
 
@@ -174,35 +213,36 @@ fun Application.module() {
 
 | `database {}` option | Description | Default |
 | --- | --- | --- |
-| `url` | Vert.x connection URL (`postgresql://host:port/db`) | none |
-| `username`, `password` | Credentials | none |
-| `schemaGeneration` | Value for `hibernate.hbm2ddl.auto` | `none` |
-| `poolSize` | Maximum pool size | 10 |
-| `showSql` | Log executed SQL | `false` |
-| `property(name, value)` | Any other Hibernate property | |
+| `url` | Reactive (`postgresql://host:port/db`) or JDBC (`jdbc:...`) connection URL (`jdbc:` is stripped) | none |
+| `username`, `password` | Database credentials | none |
+| `schemaGeneration` | Value for `hibernate.hbm2ddl.auto` | `"none"` |
+| `poolSize` | Maximum pool size (must be > 0) | `10` |
+| `showSql` | Log executed SQL statements | `false` |
+| `property(name, value)` | Arbitrary Hibernate setting | |
 
-Registering a repository with `repository()` also registers its entity with Hibernate. Only
-entities without a repository need `entity<T>()`. The plugin never scans the classpath.
+Registering a repository with `repository<R, T, ID>()` (or `repository(R::class, T::class, ID::class)`)
+automatically registers `T` as a managed entity. For entities without a repository, register them
+with `entity<T>()` or `entities(A::class, B::class)`. The plugin never scans the classpath.
 
-Resources are exposed as `Application` extension properties:
+Plugin resources are accessed via `Application` extension properties:
 
 | Accessor | Returns |
 | --- | --- |
-| `hibernateRepository<R>()` | A registered repository |
+| `hibernateRepository<R>()` | Registered repository proxy |
 | `hibernateTransactionExecutor` | `ReactiveTransactionExecutor` |
 | `hibernateSessionProvider` | `ReactiveSessionProvider` |
 | `hibernateSessionFactory` | `Mutiny.SessionFactory` |
-| `hibernateReactive` | All of the above as `HibernateReactiveResources` |
+| `hibernateReactive` | `HibernateReactiveResources` bundle |
 
-The plugin does not wrap HTTP requests in a transaction. A repository call made outside a
-transaction opens and closes its own session. To group several calls, use `transactional {}` from
-[section 4.1](#41-reactivetransactionexecutor).
+The plugin does not wrap HTTP requests in a transaction. A repository call outside a transaction
+opens and closes its own session. Group multiple operations with `transactional {}` or
+`readOnly {}` ([section 4.1](#41-reactivetransactionexecutor)).
 
 ### 2.2 Ktor DI
 
-Add `io.ktor:ktor-server-di` and set `dependencyInjection = true` to publish the repositories,
-`ReactiveTransactionExecutor`, `ReactiveSessionProvider`, `Vertx`, and `HibernateReactiveResources`
-to Ktor's DI container.
+Add `io.ktor:ktor-server-di` and set `dependencyInjection = true` to publish registered
+repositories, `ReactiveTransactionExecutor`, `ReactiveSessionProvider`, `Vertx`, and
+`HibernateReactiveResources` to Ktor's DI container.
 
 ```kotlin
 fun Application.module() {
@@ -230,13 +270,14 @@ fun Application.module() {
 }
 ```
 
-The session factory is deliberately not published on its own; reach it through
-`HibernateReactiveResources.sessionFactory`. This keeps Ktor DI's automatic `AutoCloseable`
-cleanup from bypassing the ownership rules below.
+`Mutiny.SessionFactory` is intentionally omitted from direct DI registration—reach it through
+`HibernateReactiveResources.sessionFactory`. This prevents Ktor DI's `AutoCloseable` cleanup from
+bypassing the external resource ownership flags below.
 
 ### 2.3 External Resources and Ownership
 
-If you already have a Vert.x instance or session factory, pass it in instead of `database {}`.
+If your application already manages a `Vertx` instance or `Mutiny.SessionFactory`, pass them directly
+instead of `database {}`:
 
 ```kotlin
 install(HibernateReactive) {
@@ -249,59 +290,61 @@ install(HibernateReactive) {
 }
 ```
 
-- Resources the plugin created are closed on application shutdown, session factory first, then
-  Vert.x.
-- Resources you passed in are left alone unless the matching `closeExternal...` flag is set.
-- Passing only a session factory is enough; the plugin discovers its Vert.x. If you also set
-  `vertx`, it must be the same instance or startup fails.
-- A custom session factory that does not expose Vert.x through Hibernate Reactive's `Implementor`
-  SPI needs `vertx` set explicitly.
+- Resources created by the plugin are closed on `ApplicationStopping` (session factory first, then
+  Vert.x).
+- Externally supplied resources are left open unless `closeExternalSessionFactory = true` or
+  `closeExternalVertx = true`.
+- Passing only `sessionFactory` is enough when it exposes Vert.x through Hibernate Reactive's
+  `Implementor` SPI. If both `vertx` and `sessionFactory` are set, they must refer to the same
+  instance or startup fails.
+- Custom session factories that do not expose Vert.x via the `Implementor` SPI require `vertx` to be
+  configured explicitly.
 
 ## 3. Repositories
 
-### 3.1 Spring vs. Ktor
+### 3.1 Spring Boot vs. Ktor
 
-| | Spring Boot | Ktor |
+| Aspect | Spring Boot | Ktor |
 | --- | --- | --- |
 | Base interface | `org.springframework.data.repository.kotlin.CoroutineCrudRepository` | `io.clroot.hibernate.reactive.repository.CoroutineCrudRepository` |
 | Query annotations | `io.clroot.hibernate.reactive.repository.query.{Query, Param, Modifying}` | same |
 | Paging and sorting types | Spring Data `Pageable`, `Page`, `Slice`, `Sort` | Jakarta Data `PageRequest`, `Page`, `Sort`, `Order` |
-| Registration | classpath scan | `repository<R, T, ID>()` |
-| New-entity detection | `Persistable` first, then the shared rule | shared rule (`@Version`, then ID) |
-| Created/modified timestamps | yes | Hibernate `@CreationTimestamp`, `@UpdateTimestamp` |
-| Created/modified users | `ReactiveAuditorAware` | `ReactiveAuditorAware` |
+| Registration | Classpath scan | `repository<R, T, ID>()` |
+| New-entity detection | `Persistable` first, then shared rule | Shared rule (`@Version`, then ID) |
+| Created/modified timestamps | `@CreatedDate`, `@LastModifiedDate` + `AuditingEntityListener` | Hibernate `@CreationTimestamp`, `@UpdateTimestamp` |
+| Created/modified users | `ReactiveAuditorAware` + Spring Data annotations | `ReactiveAuditorAware` + library `@CreatedBy`, `@LastModifiedBy` |
 
-The Ktor-side interface is a coroutine contract that extends Jakarta Data's `DataRepository`. It is
-not a full Jakarta Data provider: lifecycle annotations, `@Find`, `Limit`, and the synchronous base
-interfaces are out of scope.
+The Ktor base interface extends Jakarta Data's `DataRepository` as a coroutine contract. It is not a
+full Jakarta Data provider: lifecycle annotations, `@Find`, `Limit`, `CursoredPage`, and synchronous
+repository interfaces are unsupported.
 
 ### 3.2 Built-in CRUD
 
-| Method | Returns |
-| --- | --- |
-| `save(entity)` | `T` |
-| `saveAll(entities)` | `Flow<T>` |
-| `findById(id)` | `T?` |
-| `findAll()` | `Flow<T>` |
-| `findAllById(ids)` | `Flow<T>` |
-| `count()` | `Long` |
-| `existsById(id)` | `Boolean` |
-| `deleteById(id)`, `delete(entity)`, `deleteAllById(ids)`, `deleteAll()` | `Unit` |
+| Method | Returns | Notes |
+| --- | --- | --- |
+| `save(entity)` | `T` | Persists new entities in place; merges existing ones |
+| `saveAll(entities)` | `Flow<T>` | Accepts `Iterable<T>` or `Flow<T>` (Spring) |
+| `findById(id)` | `T?` | Returns `null` when absent |
+| `findAll()` | `Flow<T>` | Ktor also provides `PageRequest`/`Sort`/`Order` overloads returning `Page<T>` or `List<T>` |
+| `findAllById(ids)` | `Flow<T>` | Accepts `Iterable<ID>` or `Flow<ID>` |
+| `count()` | `Long` | |
+| `existsById(id)` | `Boolean` | |
+| `deleteById(id)`, `delete(entity)`, `deleteAllById(ids)`, `deleteAll()`, `deleteAll(entities)` | `Unit` | |
 
-- **`save` persists a new entity in place.** The generated ID lands on the instance you passed in.
-  Existing entities are merged, so keep using the returned instance afterward.
-- **An entity is new when its `@Version` is null, or, without `@Version`, when its ID is null or
-  the primitive default.** Assigned IDs without `@Version` therefore always merge; on Spring,
-  implement `Persistable` to say otherwise.
-- **Deletes load first, then remove.** Cascades and `@PreRemove` fire, at the cost of one extra
-  `SELECT`. For bulk deletes, write `@Modifying @Query("DELETE ...")`.
-- **`Flow` is not streaming.** The whole result is loaded into memory and then emitted. Paginate
+- **New-entity detection**: An entity is treated as new when its `@Version` field is `null`, or—when
+  there is no `@Version`—when its `@Id` is `null` or a primitive zero default. Assigned IDs without
+  `@Version` therefore merge unless the entity implements Spring's `Persistable` on Spring Boot.
+- **`save` behavior**: New entities are persisted in place (generated IDs are assigned on the passed
+  instance). Existing entities are merged, so always keep using the returned instance.
+- **Deletes load then remove**: Entity cascades and `@PreRemove` callbacks execute, at the cost of
+  an extra `SELECT`. For bulk deletes, write `@Modifying @Query("DELETE ...")`.
+- **`Flow` is not streaming**: Full query results are loaded into memory before emitting. Paginate
   large tables.
-- **`@JvmInline` value classes work as ID types.**
+- **`@JvmInline` value classes** are supported as entity ID types.
 
 ### 3.3 Derived Queries
 
-Method names alone define the query.
+Method names are parsed into HQL at startup and validated against the JPA entity properties.
 
 ```kotlin
 interface UserRepository : CoroutineCrudRepository<User, Long> {
@@ -309,36 +352,43 @@ interface UserRepository : CoroutineCrudRepository<User, Long> {
     suspend fun findByNameAndStatus(name: String, status: Status): User?
     suspend fun findAllByStatus(status: Status): List<User>
     suspend fun findAllByNameContaining(name: String): List<User>
+    suspend fun findTop5ByStatusOrderByCreatedAtDesc(status: Status): List<User>
     suspend fun existsByEmail(email: String): Boolean
     suspend fun countByStatus(status: Status): Long
     suspend fun deleteByEmail(email: String): Int   // Unit, Int, or Long
 }
 ```
 
+Supported subject prefixes: `find`, `read`, `get`, `query`, `search`, `stream`, `count`, `exists`,
+`delete`, `remove`, plus `Distinct`, `First[N]`, `Top[N]`, and `AllIgnoreCase`.
+
 | Keyword | Example | Condition |
 | --- | --- | --- |
-| `And` | `findByNameAndEmail` | `name = ? AND email = ?` |
-| `Or` | `findByNameOrEmail` | `name = ? OR email = ?` |
+| `And` / `Or` | `findByNameAndEmail`, `findByNameOrEmail` | `name = ? AND email = ?` / `OR` |
+| `Is` / `Equals` / `Not` / `IsNot` | `findByStatusNot` | `status <> ?` |
 | `Between` | `findByAgeBetween` | `age BETWEEN ? AND ?` |
-| `LessThan` / `GreaterThan` | `findByAgeLessThan` | `age < ?` |
-| `Like` / `Containing` | `findByNameContaining` | `name LIKE %?%` |
-| `StartingWith` / `EndingWith` | `findByNameStartingWith` | `name LIKE ?%` |
-| `In` / `NotIn` | `findByStatusIn` | `status IN (?)` |
-| `IsNull` / `IsNotNull` | `findByDeletedAtIsNull` | `deletedAt IS NULL` |
-| `True` / `False` | `findByActiveTrue` | `active = TRUE` |
-| `IgnoreCase` | `findByEmailIgnoreCase` | `LOWER(email) = LOWER(?)` |
-| `OrderBy` | `findByStatusOrderByNameAsc` | `ORDER BY name ASC` |
+| `LessThan` / `LessThanEqual` / `GreaterThan` / `GreaterThanEqual` | `findByAgeLessThan` | `<` / `<=` / `>` / `>=` |
+| `Before` / `After` | `findByCreatedAtBefore` | `<` / `>` |
+| `Like` / `NotLike` | `findByNameLike` | `name LIKE ?` (pattern passed as-is) |
+| `Containing` / `NotContaining` | `findByNameContaining` | `name LIKE %?%` (escapes `%`, `_`, `\`) |
+| `StartingWith` / `EndingWith` | `findByNameStartingWith` | `name LIKE ?%` / `%?` (escapes `%`, `_`, `\`) |
+| `In` / `NotIn` | `findByStatusIn` | `status IN (?)` / `NOT IN` |
+| `IsNull` / `IsNotNull` | `findByDeletedAtIsNull` | `deletedAt IS NULL` / `IS NOT NULL` |
+| `IsEmpty` / `IsNotEmpty` | `findByRolesIsEmpty` | `roles IS EMPTY` / `IS NOT EMPTY` |
+| `True` / `False` | `findByActiveTrue` | `active = TRUE` / `FALSE` |
+| `IgnoreCase` / `AllIgnoreCase` | `findByEmailIgnoreCase` | `LOWER(email) = LOWER(?)` (`String` only) |
+| `OrderBy` (`Asc` / `Desc`) | `findByStatusOrderByNameAsc` | `ORDER BY name ASC` |
 
-- `Containing`, `StartingWith`, and `EndingWith` escape `%`, `_`, and `\` in the bound value.
-  `Like` passes your pattern through as-is.
-- `IgnoreCase` only works on `String` properties.
-- Entity names come from the JPA metamodel, so `@Entity(name = "...")` is respected.
-- Invalid method names, overloads with the same name and arity, and non-`suspend` query methods are
-  rejected at startup.
+- Nested properties (such as `findByAddressCity` or `findByAddress_City`) are resolved against the
+  entity hierarchy.
+- Entity names are read from the JPA metamodel, so `@Entity(name = "...")` works as expected.
+- Invalid property paths, unsupported keywords (`Near`, `Within`, `Regex`, `Exists`), `IgnoreCase`
+  on non-`String` properties, overloads sharing the same name and arity, and non-`suspend` query
+  methods fail startup immediately.
 
 ### 3.4 @Query
 
-Both Spring and Ktor use this library's annotations:
+Both Spring Boot and Ktor use this library's query annotations:
 
 ```kotlin
 import io.clroot.hibernate.reactive.repository.query.Modifying
@@ -348,11 +398,11 @@ import io.clroot.hibernate.reactive.repository.query.Query
 
 ```kotlin
 interface UserRepository : CoroutineCrudRepository<User, Long> {
-    // Named parameters use the Kotlin parameter names.
+    // Named parameters match Kotlin parameter names automatically (requires -java-parameters).
     @Query("SELECT u FROM User u WHERE u.status = :status AND u.role = :role")
     suspend fun findByStatusAndRole(status: Status, role: Role): List<User>
 
-    // Use @Param to bind under a different name.
+    // Use @Param to bind under a different parameter name.
     @Query("FROM User u WHERE u.status = :s")
     suspend fun findByStatus(@Param("s") status: Status): List<User>
 
@@ -366,16 +416,17 @@ interface UserRepository : CoroutineCrudRepository<User, Long> {
 }
 ```
 
-- Named and positional parameters cannot be mixed, and bare `?` is not supported.
-- PostgreSQL dollar-quoted literals and comments are rejected because Hibernate's HQL parser and
-  native parser disagree on them.
-- A `Sort`, or a `Pageable` carrying one, is appended after any `ORDER BY` already in the query.
-  Native queries do not accept sort parameters.
+- Named (`:name`) and positional (`?1`) parameters cannot be mixed in the same query, and unlabeled
+  `?` placeholders are rejected.
+- PostgreSQL dollar-quoted literals (`$$...$$`) and SQL comments (`--`, nested `/* ... */`) are
+  rejected because Hibernate's HQL and native parsers handle them differently.
+- A `Sort` (or a `Pageable`/`PageRequest` carrying one) is appended to JPQL queries after existing
+  `ORDER BY` clauses. Native queries do not accept dynamic sort parameters.
 
 #### Projections
 
-Scalars, aggregates, and HQL constructor expressions are supported. Interface projections and
-`Tuple` or array results are not.
+Scalars, aggregates, and HQL constructor expressions (`SELECT new ...`) are supported. Interface
+projections, `Tuple`, and raw array results are not supported.
 
 ```kotlin
 data class UserSummary(val name: String, val age: Int)
@@ -392,8 +443,8 @@ suspend fun findSummaries(): List<UserSummary>
 
 ### 3.5 @Modifying
 
-Mark `UPDATE` and `DELETE` queries with `@Modifying`. The return type is `Int`, `Long`, or `Unit`,
-and native SQL is not allowed.
+Annotate JPQL `UPDATE` and `DELETE` statements with `@Modifying`. Allowed return types are `Int`,
+`Long`, or `Unit`. Native SQL (`nativeQuery = true`) is not supported with `@Modifying`.
 
 ```kotlin
 @Modifying
@@ -401,9 +452,9 @@ and native SQL is not allowed.
 suspend fun updateStatus(oldStatus: Status, newStatus: Status): Int
 ```
 
-Bulk updates do not refresh entities already in the session. If a later read in the same
-transaction must see the new values, clear the session with
-`@Modifying(clearAutomatically = true)`.
+Bulk updates do not refresh entities already loaded in the current session. Use
+`@Modifying(clearAutomatically = true)` if subsequent reads in the same transaction must see the
+updated values from the database.
 
 ### 3.6 Pagination and Sorting
 
@@ -414,7 +465,10 @@ interface UserRepository : CoroutineCrudRepository<User, Long> {
     suspend fun findAllByStatus(status: Status, pageable: Pageable): Slice<User>
 }
 
-val page = users.findAllByStatus(Status.ACTIVE, PageRequest.of(0, 10, Sort.by("createdAt").descending()))
+val page = users.findAllByStatus(
+    Status.ACTIVE,
+    PageRequest.of(0, 10, Sort.by("createdAt").descending()),
+)
 ```
 
 ```kotlin
@@ -424,25 +478,32 @@ interface UserRepository : CoroutineCrudRepository<User, Long> {
     suspend fun findByNameContaining(name: String, sort: Sort<User>): List<User>
 }
 
-val page = users.findAllByStatus(Status.ACTIVE, PageRequest.ofPage(1, 10, true), Order.by(Sort.desc("createdAt")))
+val page = users.findAllByStatus(
+    Status.ACTIVE,
+    PageRequest.ofPage(1, 10, true),
+    Order.by(Sort.desc("createdAt")),
+)
 ```
 
-| Type | COUNT query |
+| Return Type | `COUNT` query behavior |
 | --- | --- |
-| Spring `Page` | executed |
-| Spring `Slice` | skipped |
-| Jakarta `Page` | skipped for `PageRequest.withoutTotal()`, in which case `totalElements()` throws |
+| Spring `Page<T>` | Executes a count query |
+| Spring `Slice<T>` | Skips count query (`pageSize + 1` fetch) |
+| Jakarta Data `Page<T>` | Skips count query when `PageRequest.withoutTotal()` is passed (calling `totalElements()` throws) |
 
-Jakarta Data support is offset-based only; `CursoredPage` is not implemented.
+Jakarta Data support is offset-based only; `CursoredPage` is not implemented. `Top`/`First` cannot
+be combined with `Pageable`/`PageRequest`.
 
 #### Automatic COUNT Queries
 
-A `@Query` returning `Page` gets an automatic COUNT query only when it is a simple entity query
-such as `SELECT u FROM User u ...`. Provide `countQuery` yourself when the query has any of:
+A `@Query` returning `Page` automatically derives a `COUNT` query only for simple entity queries
+(such as `SELECT u FROM User u ...` or `FROM User u ...`). Supply an explicit `countQuery` when the
+query uses any of:
 
-- projections, joins, `GROUP BY`, `HAVING`, set operations, or a trailing `SELECT`
-- its own page limit, or a parameter inside `ORDER BY`
-- a sort expression with a function or path navigation
+- Non-entity projections, joins (including `JOIN FETCH` and implicit path joins), `GROUP BY`,
+  `HAVING`, set operations (`UNION`/`INTERSECT`/`EXCEPT`), or a trailing `SELECT`
+- Query-level pagination (`LIMIT`/`OFFSET`/`FETCH`), or parameterized `ORDER BY`
+- Sort expressions with functions or multi-segment path navigation
 - `nativeQuery = true`
 
 ```kotlin
@@ -457,8 +518,7 @@ suspend fun findWithRoles(status: Status, pageable: Pageable): Page<User>
 
 #### Spring Boot
 
-`@CreatedDate` and `@LastModifiedDate` are filled in once the entity registers
-`AuditingEntityListener`.
+`@CreatedDate` and `@LastModifiedDate` are populated by `AuditingEntityListener`.
 
 ```kotlin
 import io.clroot.hibernate.reactive.spring.boot.auditing.AuditingEntityListener
@@ -479,11 +539,14 @@ class User(
 )
 ```
 
-`@CreatedBy` and `@LastModifiedBy` need a `ReactiveAuditorAware` bean. In WebFlux the thread-local
-`SecurityContextHolder` is empty, so read from `ReactiveSecurityContextHolder`.
+`@CreatedBy` and `@LastModifiedBy` require a single `ReactiveAuditorAware` bean. In WebFlux, the
+ThreadLocal `SecurityContextHolder` is empty, so read from `ReactiveSecurityContextHolder`:
 
 ```kotlin
 import io.clroot.hibernate.reactive.repository.auditing.ReactiveAuditorAware
+import kotlinx.coroutines.reactor.awaitSingleOrNull
+import org.springframework.security.core.context.ReactiveSecurityContextHolder
+import org.springframework.stereotype.Component
 
 @Component
 class SecurityAuditorAware : ReactiveAuditorAware<String> {
@@ -497,14 +560,14 @@ class SecurityAuditorAware : ReactiveAuditorAware<String> {
 
 #### Ktor
 
-On Ktor, use Hibernate's `@CreationTimestamp` and `@UpdateTimestamp` to record creation and
-modification times. No listener or Ktor plugin configuration is required.
+On Ktor, use Hibernate's `@CreationTimestamp` and `@UpdateTimestamp` for timestamps (no listener or
+plugin configuration required), and this library's `@CreatedBy` and `@LastModifiedBy` for users:
 
 ```kotlin
-import org.hibernate.annotations.CreationTimestamp
-import org.hibernate.annotations.UpdateTimestamp
 import io.clroot.hibernate.reactive.repository.auditing.CreatedBy
 import io.clroot.hibernate.reactive.repository.auditing.LastModifiedBy
+import org.hibernate.annotations.CreationTimestamp
+import org.hibernate.annotations.UpdateTimestamp
 
 @Entity
 class User(
@@ -517,10 +580,6 @@ class User(
 )
 ```
 
-Register a `ReactiveAuditorAware` with the plugin to populate the user fields. This SPI has no
-dependency on a security library. For authenticated users, supply the user ID from a context such as
-Ktor Authentication; for batch work, it can return a value such as `system`.
-
 ```kotlin
 install(HibernateReactive) {
     auditorAware = ReactiveAuditorAware {
@@ -530,15 +589,15 @@ install(HibernateReactive) {
 }
 ```
 
-When the provider returns `null`, auditor fields remain unchanged. Bulk updates and native SQL bypass
-entity lifecycle handling, so neither timestamp nor user auditing is applied.
+If `getCurrentAuditor()` returns `null`, auditor fields are left untouched. Bulk `@Modifying` updates
+and native SQL bypass entity lifecycle handling and do not trigger auditing.
 
 ## 4. Transactions
 
 ### 4.1 ReactiveTransactionExecutor
 
-The programmatic transaction API, available on both frameworks. Inject it as a bean on Spring; on
-Ktor, use `hibernateTransactionExecutor`.
+The programmatic transaction API works on both Spring Boot and Ktor. Inject it as a bean in Spring,
+or use `hibernateTransactionExecutor` in Ktor.
 
 ```kotlin
 class UserService(
@@ -557,22 +616,23 @@ class UserService(
 }
 ```
 
-- **`transactional {}`** opens a read-write transaction. It rolls back on exception and flushes
-  then commits on success. Inside an existing transaction, it joins instead.
-- **`readOnly {}`** opens a read-only session. Dirty checking and auto-flush are off, so entity
-  changes are never written, and a write through a repository throws
-  `ReadOnlyTransactionException`.
-- `timeout` defaults to 30 seconds. Nested blocks get the shorter of their own timeout and the
-  parent's remaining time.
-- The block runs on a Vert.x event loop, but the caller's coroutine context (MDC, tracing, Reactor
-  context) is carried along.
+- **`transactional {}`**: Opens a read-write transaction (default timeout `30s`). Rolls back on
+  exception; flushes and commits on completion. Joins an already active outer transaction (including
+  Spring `@Transactional` via `AmbientTransactionProbe`).
+- **`readOnly {}`**: Opens a read-only session with `FlushMode.MANUAL` so dirty checking never
+  writes changes. Any write operation inside throws `ReadOnlyTransactionException`.
+- **Nested timeouts**: A nested block takes `minOf(ownTimeout, parentRemainingTimeout)`.
+- **Coroutine context**: Execution runs on the owning Vert.x event loop while preserving the caller's
+  coroutine context (MDC, tracing, Reactor context).
 
-Do not launch detached coroutines, perform blocking I/O, or call external services inside the
-block. BlockHound ([chapter 6](#6-detecting-blocking-calls)) catches blocking calls in tests.
+Do not launch detached coroutines (`launch` / `async` on another scope), switch dispatchers, or
+perform blocking I/O inside transaction blocks. Verify with BlockHound
+([chapter 6](#6-detecting-blocking-calls)).
 
 ### 4.2 @Transactional (Spring Boot only)
 
-`@Transactional` works on `suspend` functions with no extra configuration.
+`@Transactional` works on `suspend` functions out of the box (both Spring Boot 3.5 and Spring Boot
+4.0 auto-configure transaction management).
 
 ```kotlin
 @Service
@@ -595,28 +655,42 @@ class UserService(private val users: UserRepository) {
 }
 ```
 
-Calling `tx.transactional {}` inside `@Transactional` joins the existing transaction. Opening a
-write transaction inside `readOnly = true`, however, throws.
+Calling `tx.transactional {}` inside `@Transactional` joins the active Spring transaction; calling a
+write transaction inside `@Transactional(readOnly = true)` throws `ReadOnlyTransactionException`.
 
-Nested `Propagation.REQUIRES_NEW` is unsupported: the parent holds its connection while the child
-asks for another, which drains the pool under load. Nothing stops you from writing it, so watch out.
-For work that must run after commit, use transaction events ([section 4.4](#44-transaction-events-spring-boot-only)).
+Nested `Propagation.REQUIRES_NEW` is unsupported: the parent holds its pooled connection while the
+child requests a second one, risking pool exhaustion. The runtime does not reject nested calls, so
+avoid them and use transaction events ([section 4.5](#45-transaction-events-spring-boot-only)) for
+post-commit side effects.
 
-### 4.3 Transaction Timeouts (Spring Boot only)
+### 4.3 Transaction Isolation (Spring Boot only)
 
-`@Transactional(timeout = ...)` becomes the transaction deadline.
+`@Transactional(isolation = ...)` is enforced on the reactive connection when a transaction begins:
 
-On PostgreSQL, the starter also issues `SET LOCAL statement_timeout` and refreshes it with the
-remaining time before each repository call and flush. A statement that overruns the deadline is
-killed server-side, and the setting disappears when the transaction ends.
+- **PostgreSQL**: Opens the transaction, then issues `SET TRANSACTION ISOLATION LEVEL ...` (scoped to
+  the current transaction).
+- **MySQL / MariaDB**: Reads the current session isolation level, issues
+  `SET TRANSACTION ISOLATION LEVEL ...` for the next transaction, then begins the transaction (and
+  restores the session isolation level if beginning fails).
+- **Other databases**: Non-default isolation levels fail fast with
+  `InvalidIsolationLevelException`.
 
-On other databases, only the deadline checks around repository calls apply; a statement already
-running goes to completion, because Hibernate Reactive has no portable query-cancellation API.
+### 4.4 Transaction Timeouts (Spring Boot only)
 
-### 4.4 Transaction Events (Spring Boot only)
+`@Transactional(timeout = ...)` sets a transaction deadline.
 
-To use `@TransactionalEventListener`, publish through the reactive `TransactionalEventPublisher`
-the starter registers, not through `ApplicationEventPublisher`.
+- **PostgreSQL**: In addition to deadline checks around repository calls and commit, the starter
+  issues `SET LOCAL statement_timeout` with the remaining time before each repository operation and
+  flush. Statements that exceed the deadline are aborted server-side, and `SET LOCAL` expires with
+  the transaction.
+- **Other databases**: Only application-level deadline checks around repository calls and commit
+  apply; an already executing SQL statement runs to completion because Hibernate Reactive provides no
+  portable query-cancellation API.
+
+### 4.5 Transaction Events (Spring Boot only)
+
+To use `@TransactionalEventListener`, publish events through the reactive
+`TransactionalEventPublisher` bean registered by the starter (rather than `ApplicationEventPublisher`).
 
 ```kotlin
 @Service
@@ -640,14 +714,14 @@ class OrderPlacedHandler {
 }
 ```
 
-Always await the `Mono` returned by `publishEvent`. Otherwise the transaction context is lost and
-the after-commit callback never registers.
+Always `awaitSingleOrNull()` (or otherwise subscribe within the reactive chain) on the `Mono`
+returned by `publishEvent`; otherwise the transaction synchronization is never registered.
 
 ## 5. Loading Associations
 
-Hibernate Reactive has no synchronous lazy loading. Touching an uninitialized association raises
-`HR000056` for a collection or `HR000037` for an entity, so load associations explicitly in one
-of two ways.
+Hibernate Reactive does not support synchronous lazy loading. Accessing an uninitialized
+association throws `HR000056` (collections) or `HR000037` (entities). Load associations explicitly in
+one of two ways.
 
 ### 5.1 FETCH JOIN (recommended)
 
@@ -660,43 +734,47 @@ interface ParentRepository : CoroutineCrudRepository<Parent, Long> {
 
 ### 5.2 fetch() (Spring Boot only)
 
-For an entity you already hold, load associations through `TransactionalAwareSessionProvider`.
-This only works inside a transaction.
+For an already-loaded entity inside an active transaction, fetch lazy associations through
+`TransactionalAwareSessionProvider`:
 
 ```kotlin
-@Transactional(readOnly = true)
-suspend fun getOrderDetails(orderId: Long): Order {
-    val order = orders.findById(orderId) ?: error("Order not found")
-    sessionProvider.fetchAll(order, Order::items, Order::payments)
-    return order
+@Service
+class OrderQueryService(
+    private val orders: OrderRepository,
+    private val sessionProvider: TransactionalAwareSessionProvider,
+) {
+    @Transactional(readOnly = true)
+    suspend fun getOrderDetails(orderId: Long): Order {
+        val order = orders.findById(orderId) ?: error("Order not found")
+        sessionProvider.fetchAll(order, Order::items, Order::payments)
+        return order
+    }
 }
 ```
 
 | Method | Purpose |
 | --- | --- |
-| `fetch(entity, Entity::property)` | Load one association and return it |
-| `fetchAll(entity, vararg properties)` | Load several associations at once |
-| `fetchFromDetached(entity, Entity::class, Entity::property)` | Load an association of a detached entity |
+| `fetch(entity, Entity::property)` | Load one association on a managed entity and return it |
+| `fetchAll(entity, vararg properties)` | Load multiple associations sequentially |
+| `fetchFromDetached(entity, Entity::class, Entity::property)` | Merge a detached entity and fetch one association |
 
 ## 6. Detecting Blocking Calls
 
-Transaction blocks run on Vert.x event loops, so a blocking call inside one stalls everything else
-on that loop. The `hibernate-reactive-coroutines-blockhound` module adds Vert.x event-loop threads
-to [BlockHound](https://github.com/reactor/BlockHound)'s watch list; Reactor's own integration only
-covers reactor-netty threads.
+Transaction blocks execute on Vert.x event loops, so any blocking call stalls every operation sharing
+that loop. The `hibernate-reactive-coroutines-blockhound` module registers Vert.x event-loop
+threads (`VertxThread` / `io.vertx.core.impl.VertxThread`) as non-blocking with
+[BlockHound](https://github.com/reactor/BlockHound) via `ServiceLoader` (Reactor's default
+integration only watches reactor-netty threads).
 
 ### 6.1 Setup
 
-Add the module to the test classpath and it registers itself through `ServiceLoader`. BlockHound
-comes along as a transitive dependency.
-
 ```kotlin
 dependencies {
-    testImplementation("io.clroot:hibernate-reactive-coroutines-blockhound:$hrcVersion")
+    testImplementation("io.clroot:hibernate-reactive-coroutines-blockhound:2.1.0")
 }
 
 tasks.withType<Test> {
-    // Required for BlockHound's instrumentation on JDK 13+.
+    // Required for BlockHound bytecode instrumentation on JDK 13+.
     jvmArgs(
         "-XX:+AllowRedefinitionToAddDeleteMethods",
         "-Djdk.attach.allowAttachSelf=true",
@@ -706,8 +784,8 @@ tasks.withType<Test> {
 
 ### 6.2 Usage
 
-Call `BlockHound.install()` once when tests start. From then on, a blocking call on an event loop
-throws `BlockingOperationError`.
+Install BlockHound once at test startup. Any blocking call inside a transaction block on a Vert.x
+event loop throws `BlockingOperationError`.
 
 ```kotlin
 class BlockingDetectionTest {
@@ -728,5 +806,5 @@ class BlockingDetectionTest {
 }
 ```
 
-BlockHound instruments bytecode, so keep it to tests and development. In production, rely on the
-blocked-thread checker from [section 1.3](#13-vertx-instance).
+Keep BlockHound in test and development scopes only. In production, rely on Vert.x's blocked-thread
+checker ([section 1.3](#13-vertx-instance)).

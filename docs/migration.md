@@ -1,93 +1,100 @@
 # Migrating from Spring Data JPA
 
-Check [chapter 1](#1-whats-supported) for the features you rely on, work through
-[chapter 2](#2-migration-steps) in order, then review [chapter 3](#3-behavioral-differences) for
-the places where results can differ.
+**English** | [한국어](migration.ko.md)
+
+Check [chapter 1](#1-whats-supported) for the features your application relies on, work through
+[chapter 2](#2-migration-steps) in order, and review [chapter 3](#3-behavioral-differences) for
+places where semantics differ.
 
 ## 1. What's Supported
 
-✅ works as-is, ⚠️ works with limits, ❌ not supported.
+✅ works as-is · ⚠️ works with limits · ❌ not supported.
 
 ### 1.1 Repositories
 
-| Feature | | Notes |
+| Feature | Support | Notes |
 | --- | :---: | --- |
-| `CrudRepository` methods | ✅ | |
-| `findBy*` derived queries | ✅ | |
-| `countBy*`, `existsBy*`, `deleteBy*` | ✅ | `deleteBy*` can return the count as `Int` or `Long` |
-| LIKE and comparison keywords | ✅ | `Containing`, `StartingWith`, `Between`, ... |
-| `@Query` (JPQL) | ✅ | named and positional parameters |
-| `@Query` scalar, aggregate, and DTO results | ✅ | HQL constructor expressions |
-| `@Query` (native) | ⚠️ | read-only; `Page` results need `countQuery` |
-| `@Modifying` | ⚠️ | JPQL only |
+| `CrudRepository` methods | ✅ | `save`, `findById`, `findAll`, `delete*`, etc. |
+| `findBy*` derived queries | ✅ | Also `read*`, `get*`, `query*`, `search*`, `stream*`, `Distinct`, `First[N]`/`Top[N]` |
+| `countBy*`, `existsBy*`, `deleteBy*` | ✅ | `deleteBy*` / `removeBy*` can return `Unit`, `Int`, or `Long` |
+| LIKE and comparison keywords | ✅ | `Containing`, `StartingWith`, `EndingWith`, `Between`, `In`, `IsEmpty`, ... |
+| `@Query` (JPQL) | ✅ | Named (`:name`) and contiguous positional (`?1`) parameters |
+| `@Query` scalar, aggregate, DTO results | ✅ | HQL `SELECT new ...` constructor expressions |
+| `@Query` (native SQL) | ⚠️ | Read-only; `Page` results require an explicit `countQuery` and no dynamic `Sort` |
+| `@Modifying` | ⚠️ | JPQL only; return `Int`, `Long`, or `Unit` |
 | `Page`, `Slice`, `Sort` | ✅ | |
-| Specification, Query by Example | ❌ | write a `@Query` |
-| Interface projections, `Tuple` / array results | ❌ | use constructor DTOs |
-| `@EntityGraph` | ❌ | use FETCH JOIN or `fetch()` |
+| Specification, Query by Example | ❌ | Rewrite as JPQL `@Query` |
+| Interface projections, `Tuple` / array results | ❌ | Use constructor DTO projections |
+| `@EntityGraph` | ❌ | Use `LEFT JOIN FETCH` or `TransactionalAwareSessionProvider.fetch()` |
 
 ### 1.2 Transactions
 
-| Feature | | Notes |
+| Feature | Support | Notes |
 | --- | :---: | --- |
-| `@Transactional`, `readOnly`, `timeout` | ✅ | on PostgreSQL, `timeout` also sets `statement_timeout` |
-| `Propagation.REQUIRED` | ✅ | default |
-| `Propagation.REQUIRES_NEW` | ⚠️ | works standalone; nested use is unsupported because it can drain the pool |
-| Programmatic transactions | ✅ | `ReactiveTransactionExecutor` |
-| `@TransactionalEventListener` | ✅ | publish through the reactive `TransactionalEventPublisher` |
+| `@Transactional`, `readOnly`, `timeout` | ✅ | On PostgreSQL, `timeout` also sets `SET LOCAL statement_timeout` |
+| `@Transactional(isolation = ...)` | ⚠️ | Supported on PostgreSQL and MySQL/MariaDB; other DBs throw `InvalidIsolationLevelException` |
+| `Propagation.REQUIRED` | ✅ | Default |
+| `Propagation.REQUIRES_NEW` | ⚠️ | Top-level works; nested use is unsupported because it can exhaust the connection pool |
+| Programmatic transactions | ✅ | `ReactiveTransactionExecutor` (`transactional {}`, `readOnly {}`) |
+| `@TransactionalEventListener` | ✅ | Publish through the reactive `TransactionalEventPublisher` bean |
 
 ### 1.3 JPA Behavior
 
-| Feature | | Notes |
+| Feature | Support | Notes |
 | --- | :---: | --- |
 | Dirty checking, first-level cache | ✅ | |
 | Optimistic locking (`@Version`) | ✅ | |
-| Entity lifecycle callbacks | ✅ | `@PrePersist`, `@PreUpdate`, ... |
+| Entity lifecycle callbacks | ✅ | `@PrePersist`, `@PreUpdate`, `@PreRemove`, etc. |
 | Auditing | ✅ | `@CreatedDate`, `@LastModifiedDate`, `@CreatedBy`, `@LastModifiedBy` |
-| Lazy loading | ⚠️ | not synchronous; use FETCH JOIN or `fetch()` |
+| Lazy loading | ⚠️ | Not synchronous; use `FETCH JOIN` or `fetch()` |
 | Pessimistic locking | ❌ | |
 
 ### 1.4 Startup Validation
 
 Unsupported features and invalid repository declarations are rejected **at startup**, not on first
-call. Booting the application once after migrating surfaces most of what is left.
+invocation. Booting the application once after migrating surfaces most remaining issues immediately.
 
 | Rejected declaration | Fix |
 | --- | --- |
-| Non-`suspend` query method (including `Flow` returns) | declare `suspend fun ...: List<T>` |
-| Overloads with the same name and arity | use distinct names |
-| `Top`/`First` combined with `Pageable` | pick one |
-| Native `@Query` with `Sort` or a sorted `Pageable` | put `ORDER BY` in the query |
-| Native `@Modifying` | rewrite in JPQL |
-| `IgnoreCase` on a non-`String` property | drop the keyword |
-| `Page`-returning `@Query` whose COUNT cannot be derived | add `countQuery` |
+| Non-`suspend` query method (including `Flow` returns) | Declare `suspend fun ...: List<T>` |
+| Overloads sharing the same name and arity | Rename one overload |
+| `Top`/`First` combined with `Pageable` | Keep only one |
+| Native `@Query` with `Sort` or a sorted `Pageable` | Move `ORDER BY` into the SQL |
+| Native `@Modifying` | Rewrite as JPQL |
+| `IgnoreCase` on a non-`String` property | Remove `IgnoreCase` |
+| Unsupported derived keywords (`Near`, `Within`, `Regex`, `Exists`) | Rewrite with `@Query` |
+| `Page`-returning `@Query` whose COUNT cannot be derived | Supply an explicit `countQuery` |
 
 ## 2. Migration Steps
 
 ### 2.1 Dependencies
 
-On Spring Boot 3, remove `spring-boot-starter-data-jpa`. Spring Framework 6 cannot run Hibernate
-ORM 7, so the two starters cannot coexist and the application will not boot. On Spring Boot 4 they
-can.
+On **Spring Boot 3.5**, remove `spring-boot-starter-data-jpa`. Spring Framework 6 cannot run
+Hibernate ORM 7, so the two starters cannot share an application context. On **Spring Boot 4.0**,
+they can coexist if needed.
 
 ```kotlin
 val hrcVersion = "2.1.0"
 
 dependencies {
-    // Remove
+    // Remove on Spring Boot 3.5:
     // implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 
-    // Add
+    // Add:
     implementation("io.clroot:hibernate-reactive-coroutines-spring-boot-starter:$hrcVersion")
+    // Or for Spring Boot 4.0:
     // implementation("io.clroot:hibernate-reactive-coroutines-spring-boot-starter-boot4:$hrcVersion")
-    runtimeOnly("io.vertx:vertx-pg-client:5.1.5") // or vertx-mysql-client
+
+    runtimeOnly("io.vertx:vertx-pg-client:5.1.10") // or vertx-mysql-client
 }
 ```
 
-Leave `spring.datasource` and `spring.jpa` as they are.
+Keep your existing `spring.datasource` and `spring.jpa` configuration properties.
 
 ### 2.2 Repository Interfaces
 
-Change the base interface, add `suspend` to every method, and switch the query-annotation imports.
+Switch the base interface to Spring Data's `CoroutineCrudRepository`, mark every query method
+`suspend`, and update query annotation imports to `io.clroot.hibernate.reactive.repository.query.*`.
 
 ```kotlin
 // Before
@@ -113,13 +120,13 @@ interface UserRepository : CoroutineCrudRepository<User, Long> {
 }
 ```
 
-`flush()`, `saveAndFlush()`, and `getReferenceById()` are gone. Flushing happens when the
-transaction ends, and reference proxies become plain `findById()` calls.
+`flush()`, `saveAndFlush()`, and `getReferenceById()` are removed. Flushing runs automatically on
+transaction commit, and reference proxies become `findById()` calls.
 
-### 2.3 Service Layer
+### 2.3 Service and Controller Layers
 
-Add `suspend` to every method that calls a repository. `findById()` now returns a nullable instead
-of `Optional`, so `orElseThrow` becomes `?:`. The `suspend` chain has to reach the controller.
+Add `suspend` to callers up through the controller. `findById()` returns a nullable `T?` instead of
+`Optional<T>`, so `orElseThrow` becomes `?:`.
 
 ```kotlin
 // Before
@@ -139,10 +146,14 @@ suspend fun rename(id: Long, name: String): User {
 }
 ```
 
+If using `@CreatedDate` / `@LastModifiedDate`, add `@EntityListeners(AuditingEntityListener::class)`
+to entities; if using `@CreatedBy` / `@LastModifiedBy`, provide a `ReactiveAuditorAware` bean
+reading `ReactiveSecurityContextHolder` (rather than the ThreadLocal `SecurityContextHolder`).
+
 ### 2.4 Lazy Loading
 
-Every place that relied on touching an association to load it has to change. Touching an
-uninitialized association now raises `HR000056` for a collection or `HR000037` for an entity.
+Replace implicit lazy property access with explicit loading. Accessing an uninitialized association
+throws `HR000056` (collection) or `HR000037` (entity).
 
 ```kotlin
 // Before
@@ -153,12 +164,12 @@ parent.children.size
 @Query("SELECT p FROM Parent p LEFT JOIN FETCH p.children WHERE p.id = :id")
 suspend fun findByIdWithChildren(id: Long): Parent?
 
-// After (alternative): fetch()
+// After (alternative inside @Transactional): fetch()
 val parent = parentRepository.findById(id) ?: throw NotFoundException()
 sessionProvider.fetch(parent, Parent::children)
 ```
 
-See [Usage Guide, chapter 5](usage-guide.md#5-loading-associations) for details.
+See [Usage Guide, chapter 5](usage-guide.md#5-loading-associations).
 
 ### 2.5 Replacing Unsupported Features
 
@@ -179,8 +190,8 @@ fun findById(id: Long): Parent?
 suspend fun findByIdWithDetails(id: Long): Parent?
 ```
 
-**`REQUIRES_NEW` → transaction events.** Work that must commit independently of the parent moves
-into a listener that runs after the parent commits.
+**Nested `REQUIRES_NEW` → transaction events.** Move independent post-commit side effects into a
+`@TransactionalEventListener` fed by `TransactionalEventPublisher`.
 
 ```kotlin
 // Before
@@ -198,7 +209,8 @@ suspend fun placeOrder(command: PlaceOrderCommand) {
 fun audit(event: OrderPlaced) { ... }
 ```
 
-The publishing rules are in [Usage Guide, section 4.4](usage-guide.md#44-transaction-events-spring-boot-only).
+See [Usage Guide, section 4.5](usage-guide.md#45-transaction-events-spring-boot-only) for event
+publishing rules.
 
 **Native `@Modifying` → JPQL**
 
@@ -214,8 +226,7 @@ fun updateStatus(status: String): Int
 suspend fun updateStatus(status: Status): Int
 ```
 
-**Specification, Query by Example → `@Query`.** For many optional criteria, write JPQL with
-nullable parameters.
+**Specification / Query by Example → `@Query` with nullable parameters**
 
 ```kotlin
 @Query("""
@@ -228,33 +239,32 @@ suspend fun search(status: Status?, name: String?, pageable: Pageable): Page<Use
 
 ### 2.6 Tests
 
-Run tests inside `runTest` or `runBlocking`. To make sure no blocking call survived inside a
-transaction, add the BlockHound module from
-[Usage Guide, chapter 6](usage-guide.md#6-detecting-blocking-calls).
+Run coroutine tests inside `runTest` or `runBlocking`, and add `hibernate-reactive-coroutines-blockhound`
+([Usage Guide, chapter 6](usage-guide.md#6-detecting-blocking-calls)) to verify that no blocking
+calls remain inside transaction blocks.
 
 ## 3. Behavioral Differences
 
-Not features, but places where the same code produces a different result.
-
-| | Spring Data JPA | This library |
+| Area | Spring Data JPA | This library |
 | --- | --- | --- |
-| `findAll()` return type | `List<T>` | `Flow<T>`, but not streaming: the full result is loaded, then emitted |
-| Wildcards in `Containing` etc. | escapes `%` and `_` | also escapes `\`; `Like` escapes nothing |
-| `IgnoreCase` | dialect-dependent | `LOWER()` on both sides; `String` properties only |
-| `@Query` plus `Sort` | appended after `ORDER BY` | same; native queries accept no `Sort` |
-| Programmatic transaction inside `@Transactional` | joins | joins; but a write transaction inside `readOnly = true` throws |
-| Blocking calls inside a transaction | allowed | forbidden; they stall the event loop |
+| `findAll()` return type | `List<T>` | `Flow<T>` (cold, non-streaming: loads full result before emitting) |
+| Wildcards in `Containing` etc. | Escapes `%` and `_` | Escapes `%`, `_`, and `\`; `Like` passes patterns untouched |
+| `IgnoreCase` | Dialect-dependent | `LOWER()` on both sides; `String` properties only |
+| `@Query` + `Sort` | Appended after `ORDER BY` | Same for JPQL; rejected at startup on native queries |
+| Programmatic tx in `@Transactional` | Joins outer tx | Joins outer tx; write inside `readOnly = true` throws `ReadOnlyTransactionException` |
+| Blocking calls in a transaction | Allowed | Forbidden; stalls the Vert.x event loop |
 
-Delete semantics (load, then remove), the return value of `save()`, and session handling after a
-bulk `@Modifying` match Spring Data JPA.
+Delete semantics (load then remove), `save()` return behavior (new entities persisted in place;
+existing entities merged), and `@Modifying(clearAutomatically = true)` match Spring Data JPA.
 
 ## 4. Checklist
 
-- [ ] Removed `spring-boot-starter-data-jpa`; added the starter and a Vert.x client
-- [ ] Repositories extend `CoroutineCrudRepository` and every method is `suspend`
-- [ ] `@Query`, `@Param`, `@Modifying` imports switched
-- [ ] Services and controllers are `suspend`; `Optional` handling replaced with nullable handling
-- [ ] Association access rewritten as FETCH JOIN or `fetch()`
-- [ ] `@EntityGraph`, `REQUIRES_NEW`, native `@Modifying`, and Specifications replaced
-- [ ] Tests wrapped in `runTest`; BlockHound added
-- [ ] Application boots with no repository validation errors
+- [ ] Removed `spring-boot-starter-data-jpa` (on Boot 3.5); added the starter and Vert.x SQL client
+- [ ] Repositories extend `CoroutineCrudRepository` and declare `suspend` methods
+- [ ] Updated `@Query`, `@Param`, `@Modifying` imports to `io.clroot.hibernate.reactive.repository.query.*`
+- [ ] Services and controllers updated to `suspend`; `Optional` replaced with nullable handling
+- [ ] Implicit lazy loading replaced with `FETCH JOIN` or `fetch()`
+- [ ] `@EntityGraph`, nested `REQUIRES_NEW`, native `@Modifying`, and Specifications replaced
+- [ ] Auditing listeners / `ReactiveAuditorAware` updated for reactive context
+- [ ] Coroutine tests wrapped in `runTest` with BlockHound verification enabled
+- [ ] Application boots cleanly with zero startup validation failures

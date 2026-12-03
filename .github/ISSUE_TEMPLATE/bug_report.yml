@@ -1,0 +1,79 @@
+name: Bug
+description: Something does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [open and closed issues](https://github.com/clroot/hibernate-reactive-coroutines/issues?q=is%3Aissue) first.
+        Please do not report security problems here. Contact the maintainer privately instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Where the problem shows up. Pick more than one if unsure.
+      multiple: true
+      options:
+        - "core (session context, transaction executor, session provider)"
+        - "repository (query parser, derived queries, runtime, Jakarta Data)"
+        - "spring-boot (Boot 3/4 starters, auto-configuration, @Transactional)"
+        - "ktor (application plugin, DI bridge, resource lifecycle)"
+        - "blockhound (Vert.x event-loop blocking detection)"
+        - "examples (Spring Boot and Ktor runnable demos)"
+        - "docs"
+        - "ci (workflows, Gradle build logic, release scripts)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Affects version
+      description: Release version or commit hash you are running.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Anything below that applies.
+      value: |
+        - Java:
+        - Kotlin:
+        - Framework (Spring Boot 3 / Spring Boot 4 / Ktor):
+        - Database & Vert.x SQL client:
+        - OS:
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happens, and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Attach the relevant stack trace and logs (enable spring.jpa.show-sql=true or showSql = true, and DEBUG logging for io.clroot.hibernate.reactive if helpful).
+        Remove passwords, tokens and hostnames you do not want to share.
+      render: text
+    validations:
+      required: false
