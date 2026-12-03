@@ -10,6 +10,8 @@ dependencies {
         endorseStrictVersions()
     }
     compileOnly("org.springframework.boot:spring-boot-sql")
+    compileOnly("org.springframework.boot:spring-boot-health")
+    testImplementation("org.springframework.boot:spring-boot-health")
     testImplementation("org.springframework.boot:spring-boot-starter-liquibase")
     testFixturesImplementation(platform(libs.spring.boot4.bom)) {
         endorseStrictVersions()

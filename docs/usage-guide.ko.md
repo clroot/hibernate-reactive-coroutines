@@ -834,6 +834,8 @@ BlockHound는 테스트와 개발 환경에서만 사용하고, 운영 환경에
 
 ## 7. 관측성 (Spring Boot 전용)
 
+### 7.1 Micrometer 관측 및 메트릭
+
 클래스패스에 `io.micrometer:micrometer-core`(예: `spring-boot-starter-actuator`)와
 `ObservationRegistry` 빈이 있으면, Spring Boot 스타터가 트랜잭션·세션·리포지토리 쿼리에 대한
 Micrometer `Observation` 계측과 메트릭을 자동으로 등록합니다. `micrometer-core`는 선택적
@@ -860,3 +862,29 @@ spring:
 | `hibernate.reactive.repository.query` | Observation / Timer | `suspend` 리포지토리 메서드 실행 | `repository`, `method`, `kind` (`crud`, `derived`, `annotated`, `pagination`), `outcome` (`success`, `error`) |
 | `hibernate.reactive.sessions.open` | Gauge | 현재 열려 있는 `Mutiny.Session` 수 (`MeterRegistry`가 있을 때 등록) | — |
 | `hibernate.reactive.transaction.timeouts` | Counter | 타임아웃이 발생한 Hibernate Reactive 트랜잭션 수 (`MeterRegistry`가 있을 때 등록) | — |
+
+### 7.2 헬스 인디케이터
+
+클래스패스에 Spring Boot Actuator(`spring-boot-starter-actuator`)가 있으면 스타터가
+`Mutiny.SessionFactory`에 대한 `hibernateReactiveHealthIndicator`(`ReactiveHealthIndicator`)를
+자동으로 등록합니다. 검증 쿼리를 논블로킹으로 실행해 DB 연결 상태를 확인하며, `database`
+(Hibernate `JdbcServices` 방언에서 확인 가능한 경우)와 `validationQuery` 세부 정보를 제공합니다.
+
+```yaml
+spring:
+  jpa:
+    properties:
+      hibernate:
+        reactive:
+          health:
+            validation-query: SELECT 1
+            timeout: 5s
+
+management:
+  health:
+    hibernateReactive:
+      enabled: true
+```
+
+헬스 인디케이터를 끄려면 `management.health.hibernateReactive.enabled=false`를 설정하고, 직접
+구현으로 대체하려면 `hibernateReactiveHealthIndicator` 빈을 등록하세요.

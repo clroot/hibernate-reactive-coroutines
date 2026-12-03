@@ -32,8 +32,9 @@ repositories.
 - **Vert.x Event-Loop Safety**: Automatic Vert.x context affinity, zero-overhead runtime guards
   that fail fast on blocking Mutiny/Reactor calls on event loops, and an optional BlockHound module
   to catch general blocking calls in tests.
-- **Micrometer Observability**: Optional Spring Boot `Observation` and metrics instrumentation for
-  transactions, open sessions, timeouts, and repository queries.
+- **Observability & Health**: Optional Spring Boot Micrometer `Observation`/metrics
+  instrumentation for transactions, open sessions, timeouts, and repository queries, plus an
+  Actuator `ReactiveHealthIndicator`.
 - **CI-Verified Examples**: Runnable [Spring Boot](examples/spring-boot/README.md) and
   [Ktor](examples/ktor/README.md) demos exercised against PostgreSQL on every build.
 

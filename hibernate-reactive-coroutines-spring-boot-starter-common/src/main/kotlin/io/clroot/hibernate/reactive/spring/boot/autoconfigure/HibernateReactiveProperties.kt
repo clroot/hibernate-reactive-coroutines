@@ -81,6 +81,11 @@ internal data class HibernateReactiveProperties(
      * Settings for Micrometer observability instrumentation.
      */
     val observability: ObservabilitySettings = ObservabilitySettings(),
+
+    /**
+     * Settings for the Spring Boot Actuator reactive health indicator.
+     */
+    val health: HealthSettings = HealthSettings(),
 ) {
     /**
      * Controls opt-in Micrometer observation and metrics instrumentation.
@@ -92,6 +97,26 @@ internal data class HibernateReactiveProperties(
          */
         val enabled: Boolean = true,
     )
+
+    /**
+     * Controls the Hibernate Reactive health probe used by Spring Boot Actuator.
+     */
+    internal data class HealthSettings(
+        /**
+         * Native SQL query executed to verify database connectivity. Defaults to `SELECT 1`.
+         */
+        val validationQuery: String = DEFAULT_VALIDATION_QUERY,
+
+        /**
+         * Maximum duration to wait for the validation query to complete. Defaults to `5s`.
+         */
+        val timeout: Duration = DEFAULT_TIMEOUT,
+    ) {
+        companion object {
+            const val DEFAULT_VALIDATION_QUERY: String = "SELECT 1"
+            val DEFAULT_TIMEOUT: Duration = Duration.ofSeconds(5)
+        }
+    }
 
     /**
      * Event-loop and blocked-thread checker settings for Hibernate Reactive's Vert.x instance.

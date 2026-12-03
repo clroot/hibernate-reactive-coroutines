@@ -41,6 +41,12 @@
       "type": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$ObservabilitySettings",
       "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties",
       "description": "Micrometer observability configuration properties for Hibernate Reactive."
+    },
+    {
+      "name": "spring.jpa.properties.hibernate.reactive.health",
+      "type": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$HealthSettings",
+      "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties",
+      "description": "Actuator health check configuration properties for Hibernate Reactive."
     }
   ],
   "properties": [
@@ -240,6 +246,20 @@
       "description": "Whether to enable Micrometer observations and metrics for Hibernate Reactive transactions, sessions, and repository queries.",
       "defaultValue": true,
       "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$ObservabilitySettings"
+    },
+    {
+      "name": "spring.jpa.properties.hibernate.reactive.health.validation-query",
+      "type": "java.lang.String",
+      "description": "Native SQL query executed by the Actuator health indicator to verify database connectivity.",
+      "defaultValue": "SELECT 1",
+      "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$HealthSettings"
+    },
+    {
+      "name": "spring.jpa.properties.hibernate.reactive.health.timeout",
+      "type": "java.time.Duration",
+      "description": "Maximum duration to wait for the Actuator health validation query to complete.",
+      "defaultValue": "5s",
+      "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$HealthSettings"
     }
   ],
   "hints": [
