@@ -9,6 +9,7 @@ import io.vertx.kotlin.coroutines.dispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import org.hibernate.reactive.mutiny.Mutiny
 import org.springframework.transaction.support.ResourceHolderSupport
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 /**
@@ -37,7 +38,7 @@ internal class MutinySessionHolder(
     }
 
     private var transactionActive: Boolean = false
-    private var transactionTimedOut: Boolean = false
+    private val transactionTimedOut: AtomicBoolean = AtomicBoolean(false)
 
     public fun getSession(): Mutiny.Session {
         return session ?: throw IllegalStateException("No Mutiny.Session available")
@@ -70,15 +71,15 @@ internal class MutinySessionHolder(
         this.mode = mode
         this.timeout = timeout
         this.startTimeNanos = clock.nanoTime()
-        this.transactionTimedOut = false
+        this.transactionTimedOut.set(false)
     }
 
-    internal fun markTransactionTimedOut() {
-        transactionTimedOut = true
+    internal fun markTransactionTimedOut(): Boolean {
         setRollbackOnly()
+        return transactionTimedOut.compareAndSet(false, true)
     }
 
-    internal fun isTransactionTimedOut(): Boolean = transactionTimedOut
+    internal fun isTransactionTimedOut(): Boolean = transactionTimedOut.get()
 
     /** Creates the session context propagated through coroutine execution. */
     public fun toReactiveSessionContext(): ReactiveSessionContext {
@@ -94,7 +95,7 @@ internal class MutinySessionHolder(
     override fun clear() {
         super.clear()
         transactionActive = false
-        transactionTimedOut = false
+        transactionTimedOut.set(false)
     }
 
     override fun released() {

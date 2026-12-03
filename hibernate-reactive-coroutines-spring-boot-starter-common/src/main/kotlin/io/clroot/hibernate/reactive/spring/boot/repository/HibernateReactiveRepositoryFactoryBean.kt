@@ -3,6 +3,7 @@ package io.clroot.hibernate.reactive.spring.boot.repository
 import io.clroot.hibernate.reactive.ReactiveTransactionExecutor
 import io.clroot.hibernate.reactive.repository.runtime.RepositoryFactory
 import io.clroot.hibernate.reactive.repository.runtime.RepositoryMethodScanner
+import io.clroot.hibernate.reactive.repository.runtime.RepositoryQueryObserver
 import io.clroot.hibernate.reactive.spring.boot.auditing.ReactiveAuditingHandler
 import io.clroot.hibernate.reactive.spring.boot.repository.query.PreparedQueryMethod
 import io.clroot.hibernate.reactive.spring.boot.repository.query.toRuntimeQuery
@@ -33,6 +34,9 @@ internal class HibernateReactiveRepositoryFactoryBean<T : CoroutineCrudRepositor
     @Autowired(required = false)
     public var auditingHandler: ReactiveAuditingHandler<*>? = null
 
+    @Autowired(required = false)
+    public var queryObserver: RepositoryQueryObserver? = null
+
     @Suppress("UNCHECKED_CAST")
     override fun getObject(): T {
         val (entityClass, idClass) = extractGenericTypes(repositoryInterface)
@@ -45,6 +49,7 @@ internal class HibernateReactiveRepositoryFactoryBean<T : CoroutineCrudRepositor
             metamodel = sessionProvider.metamodel,
             runtimeAdapter = SpringRepositoryRuntimeAdapter,
             entityLifecycle = SpringRepositoryEntityLifecycle(auditingHandler),
+            queryObserver = queryObserver ?: RepositoryQueryObserver.NOOP,
         ).create(
             repositoryInterface = repositoryInterface,
             entityClass = entityClass as Class<Any>,

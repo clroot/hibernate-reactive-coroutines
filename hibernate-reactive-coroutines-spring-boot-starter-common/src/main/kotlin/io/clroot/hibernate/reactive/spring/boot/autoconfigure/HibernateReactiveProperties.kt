@@ -76,7 +76,23 @@ internal data class HibernateReactiveProperties(
      * These settings do not apply when the application provides its own `Vertx` bean.
      */
     val vertx: VertxSettings = VertxSettings(),
+
+    /**
+     * Settings for Micrometer observability instrumentation.
+     */
+    val observability: ObservabilitySettings = ObservabilitySettings(),
 ) {
+    /**
+     * Controls opt-in Micrometer observation and metrics instrumentation.
+     */
+    internal data class ObservabilitySettings(
+        /**
+         * Enables Micrometer observations and metrics when `ObservationRegistry` is available.
+         * Defaults to `true`.
+         */
+        val enabled: Boolean = true,
+    )
+
     /**
      * Event-loop and blocked-thread checker settings for Hibernate Reactive's Vert.x instance.
      *

@@ -14,6 +14,7 @@
 - [4. 트랜잭션](#4-트랜잭션)
 - [5. 연관관계 로딩](#5-연관관계-로딩)
 - [6. 블로킹 호출 탐지](#6-블로킹-호출-탐지)
+- [7. 관측성 (Spring Boot 전용)](#7-관측성-spring-boot-전용)
 
 ## 1. Spring Boot 설정
 
@@ -830,3 +831,32 @@ class BlockingDetectionTest {
 
 BlockHound는 테스트와 개발 환경에서만 사용하고, 운영 환경에서는
 [1.3절](#13-vertx-인스턴스)의 Vert.x blocked-thread checker를 활용하세요.
+
+## 7. 관측성 (Spring Boot 전용)
+
+클래스패스에 `io.micrometer:micrometer-core`(예: `spring-boot-starter-actuator`)와
+`ObservationRegistry` 빈이 있으면, Spring Boot 스타터가 트랜잭션·세션·리포지토리 쿼리에 대한
+Micrometer `Observation` 계측과 메트릭을 자동으로 등록합니다. `micrometer-core`는 선택적
+의존성이므로 사용하지 않는 애플리케이션에는 런타임 부하가 없습니다.
+
+계측을 비활성화하려면 다음 속성을 설정합니다.
+
+```yaml
+spring:
+  jpa:
+    properties:
+      hibernate:
+        reactive:
+          observability:
+            enabled: false
+```
+
+| 이름 | 종류 | 설명 | 주요 태그 |
+| --- | --- | --- | --- |
+| `hibernate.reactive.transaction.begin` | Observation / Timer | `HibernateReactiveTransactionManager`의 트랜잭션 시작 단계 | `read_only`, `outcome` (`success`, `error`, `cancelled`) |
+| `hibernate.reactive.transaction.commit` | Observation / Timer | 트랜잭션 flush 및 커밋 단계 | `outcome` (`committed`, `rolled_back`, `error`, `cancelled`), `rollback_cause`, `timed_out` |
+| `hibernate.reactive.transaction.rollback` | Observation / Timer | 트랜잭션 롤백 단계 | `outcome` (`rolled_back`, `error`, `cancelled`), `rollback_cause` (`timeout`, `rollback_only`, `application_error`), `timed_out` |
+| `hibernate.reactive.session.execution` | Observation / Timer | `ReactiveTransactionExecutor` (`transactional {}` / `readOnly {}`) 실행 | `mode` (`read_write`, `read_only`), `joined` (`true`, `false`), `outcome` (`success`, `timeout`, `error`) |
+| `hibernate.reactive.repository.query` | Observation / Timer | `suspend` 리포지토리 메서드 실행 | `repository`, `method`, `kind` (`crud`, `derived`, `annotated`, `pagination`), `outcome` (`success`, `error`) |
+| `hibernate.reactive.sessions.open` | Gauge | 현재 열려 있는 `Mutiny.Session` 수 (`MeterRegistry`가 있을 때 등록) | — |
+| `hibernate.reactive.transaction.timeouts` | Counter | 타임아웃이 발생한 Hibernate Reactive 트랜잭션 수 (`MeterRegistry`가 있을 때 등록) | — |

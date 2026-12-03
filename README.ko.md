@@ -30,6 +30,8 @@ Ktor에서는 Spring 의존성이 없는 경량 플러그인과 Jakarta Data 기
 - **Vert.x 이벤트 루프 안전성**: Vert.x 컨텍스트 스레드 고정을 자동으로 유지하고 이벤트 루프
   상의 Mutiny·Reactor 블로킹 호출을 런타임에 즉시 차단하며, 테스트에서 일반 블로킹 호출을
   탐지하는 BlockHound 모듈을 제공합니다.
+- **Micrometer 관측성**: Spring Boot에서 선택적으로 활성화되는 트랜잭션·열린 세션·타임아웃·
+  리포지토리 쿼리용 `Observation` 및 메트릭 계측을 제공합니다.
 - **CI 검증 예제**: 매 빌드마다 PostgreSQL을 대상으로 검증하는
   [Spring Boot](examples/spring-boot/README.md) 및 [Ktor](examples/ktor/README.md) 실행형 데모를
   포함합니다.

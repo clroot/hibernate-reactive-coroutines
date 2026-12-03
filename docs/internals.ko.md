@@ -332,3 +332,8 @@ FROM Entity e WHERE (e.status = :p0 AND e.name LIKE :p1 ESCAPE '\') ORDER BY e.c
   `Mutiny.SessionFactory` 빈을 감지 대상으로 보고해, Spring Boot가 세션 팩토리 생성 전에
   Liquibase·Flyway·SQL 스크립트 초기화를 먼저 실행하도록 합니다. `HibernateReactiveAutoConfiguration`은
   `DatabaseInitializationDependencyConfigurer`도 조건부로 임포트합니다.
+- **관측성**: 클래스패스에 `ObservationRegistry`와 `MeterRegistry`가 있고 `observability.enabled`가
+  `false`가 아니면 `HibernateReactiveObservabilityAutoConfiguration`이 활성화되어
+  `MicrometerHibernateReactiveObserver`를 등록합니다. 이 구현체는 Micrometer 의존성이 없는
+  `@InternalHrcApi` 훅(`ReactivePersistenceObserver`, `RepositoryQueryObserver`)과
+  `TransactionManagerObserver`에 연결됩니다.

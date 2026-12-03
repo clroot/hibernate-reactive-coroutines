@@ -35,6 +35,12 @@
       "type": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties",
       "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties",
       "description": "Hibernate Reactive specific configuration properties."
+    },
+    {
+      "name": "spring.jpa.properties.hibernate.reactive.observability",
+      "type": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$ObservabilitySettings",
+      "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties",
+      "description": "Micrometer observability configuration properties for Hibernate Reactive."
     }
   ],
   "properties": [
@@ -227,6 +233,13 @@
       "type": "java.lang.Integer",
       "description": "Maximum size of the connection pool wait queue. Exception thrown immediately if queue is full.",
       "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties"
+    },
+    {
+      "name": "spring.jpa.properties.hibernate.reactive.observability.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to enable Micrometer observations and metrics for Hibernate Reactive transactions, sessions, and repository queries.",
+      "defaultValue": true,
+      "sourceType": "io.clroot.hibernate.reactive.spring.boot.autoconfigure.HibernateReactiveProperties$ObservabilitySettings"
     }
   ],
   "hints": [

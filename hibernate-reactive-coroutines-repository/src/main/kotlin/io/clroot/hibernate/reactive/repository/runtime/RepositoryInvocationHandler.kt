@@ -23,6 +23,35 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
     entityLifecycle: RepositoryEntityLifecycle = RepositoryEntityLifecycle.NONE,
     entityName: String = entityClass.simpleName,
 ) : InvocationHandler {
+    private var repositoryName: String = "${entityClass.simpleName}Repository"
+    private var queryObserver: RepositoryQueryObserver = RepositoryQueryObserver.NOOP
+
+    @Suppress("LongParameterList")
+    public constructor(
+        entityClass: Class<T>,
+        idClass: Class<ID>,
+        sessionOperations: ReactiveSessionOperations,
+        metamodel: Metamodel,
+        queryMethods: Map<String, PreparedRepositoryQuery>,
+        runtimeAdapter: RepositoryRuntimeAdapter,
+        entityLifecycle: RepositoryEntityLifecycle,
+        entityName: String,
+        repositoryName: String,
+        queryObserver: RepositoryQueryObserver,
+    ) : this(
+        entityClass = entityClass,
+        idClass = idClass,
+        sessionOperations = sessionOperations,
+        metamodel = metamodel,
+        queryMethods = queryMethods,
+        runtimeAdapter = runtimeAdapter,
+        entityLifecycle = entityLifecycle,
+        entityName = entityName,
+    ) {
+        this.repositoryName = repositoryName
+        this.queryObserver = queryObserver
+    }
+
     private val crud = CrudOperations<T, ID>(entityClass, entityName, sessionOperations, entityLifecycle)
     private val query = QueryOperations<T>(entityClass, sessionOperations, metamodel)
     private val pagination = PaginationOperations(
@@ -83,16 +112,27 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun routeSuspendMethod(methodName: String, args: List<Any?>): Any? = when (methodName) {
-        "save" -> crud.save(args[0] as T)
-        "findById" -> crud.findById(args[0] as ID)
-        "deleteById" -> crud.deleteById(args[0] as ID)
-        "delete" -> crud.delete(args[0] as T)
-        "count" -> crud.count()
-        "existsById" -> crud.existsById(args[0] as ID)
-        "deleteAllById" -> crud.deleteAllById(args[0] as Iterable<ID>)
-        "deleteAll" -> routeDeleteAll(args)
+        "save" -> observeCrud(methodName) { crud.save(args[0] as T) }
+        "findById" -> observeCrud(methodName) { crud.findById(args[0] as ID) }
+        "deleteById" -> observeCrud(methodName) { crud.deleteById(args[0] as ID) }
+        "delete" -> observeCrud(methodName) { crud.delete(args[0] as T) }
+        "count" -> observeCrud(methodName) { crud.count() }
+        "existsById" -> observeCrud(methodName) { crud.existsById(args[0] as ID) }
+        "deleteAllById" -> observeCrud(methodName) { crud.deleteAllById(args[0] as Iterable<ID>) }
+        "deleteAll" -> observeCrud(methodName) { routeDeleteAll(args) }
         "findAll" -> routeFindAll(args)
         else -> routeCustomQueryMethod(methodName, args)
+    }
+
+    private suspend inline fun <R> observeCrud(
+        methodName: String,
+        crossinline block: suspend () -> R,
+    ): R = queryObserver.observeQuery(
+        repository = repositoryName,
+        method = methodName,
+        queryKind = "crud",
+    ) {
+        block()
     }
 
     private suspend fun routeDeleteAll(args: List<Any?>) {
@@ -107,13 +147,24 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
 
     private suspend fun routeFindAll(args: List<Any?>): Any {
         val adapted = runtimeAdapter.adaptArguments(args)
-        return when {
-            adapted.queryArguments.isEmpty() && adapted.pageRequest != null ->
-                pagination.findAllWithPageRequest(adapted.pageRequest)
-            adapted.queryArguments.isEmpty() && adapted.hasSortParameter ->
-                pagination.findAllWithSort(adapted.sort)
-            args.isEmpty() -> crud.findAll().toList()
-            else -> throw IllegalArgumentException("Invalid argument for findAll")
+        val queryKind = if (adapted.pageRequest != null || adapted.hasSortParameter) {
+            "pagination"
+        } else {
+            "crud"
+        }
+        return queryObserver.observeQuery(
+            repository = repositoryName,
+            method = "findAll",
+            queryKind = queryKind,
+        ) {
+            when {
+                adapted.queryArguments.isEmpty() && adapted.pageRequest != null ->
+                    pagination.findAllWithPageRequest(adapted.pageRequest)
+                adapted.queryArguments.isEmpty() && adapted.hasSortParameter ->
+                    pagination.findAllWithSort(adapted.sort)
+                args.isEmpty() -> crud.findAll().toList()
+                else -> throw IllegalArgumentException("Invalid argument for findAll")
+            }
         }
     }
 
@@ -123,7 +174,25 @@ public class RepositoryInvocationHandler<T : Any, ID : Any>(
             ?: throw UnsupportedOperationException(
                 MethodSuggestionHelper.buildUnknownMethodError(methodName, BASE_METHODS + queryMethods.keys),
             )
-        return executeQueryMethod(prepared, runtimeAdapter.adaptArguments(args))
+        val invocation = runtimeAdapter.adaptArguments(args)
+        return queryObserver.observeQuery(
+            repository = repositoryName,
+            method = methodName,
+            queryKind = resolveQueryKind(prepared, invocation),
+        ) {
+            executeQueryMethod(prepared, invocation)
+        }
+    }
+
+    private fun resolveQueryKind(
+        prepared: PreparedRepositoryQuery,
+        invocation: RepositoryInvocationArguments,
+    ): String = when {
+        prepared.returnType == RepositoryQueryReturnType.PAGE ||
+            prepared.returnType == RepositoryQueryReturnType.SLICE ||
+            (prepared.returnType == RepositoryQueryReturnType.LIST && invocation.pageRequest != null) -> "pagination"
+        prepared.queryKind == RepositoryQueryKind.ANNOTATED -> "annotated"
+        else -> "derived"
     }
 
     private suspend fun executeQueryMethod(

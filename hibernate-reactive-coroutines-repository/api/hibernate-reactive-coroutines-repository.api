@@ -344,6 +344,7 @@ public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryEnt
 public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryFactory {
 	public fun <init> (Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;)V
 	public synthetic fun <init> (Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver;)V
 	public final fun create (Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;Ljava/util/Map;)Ljava/lang/Object;
 	public static synthetic fun create$default (Lio/clroot/hibernate/reactive/repository/runtime/RepositoryFactory;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -370,6 +371,7 @@ public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryInv
 	public static final field Companion Lio/clroot/hibernate/reactive/repository/runtime/RepositoryInvocationHandler$Companion;
 	public fun <init> (Ljava/lang/Class;Ljava/lang/Class;Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Ljava/util/Map;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/Class;Ljava/lang/Class;Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Ljava/util/Map;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/Class;Ljava/lang/Class;Lio/clroot/hibernate/reactive/ReactiveSessionOperations;Ljakarta/persistence/metamodel/Metamodel;Ljava/util/Map;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryRuntimeAdapter;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryEntityLifecycle;Ljava/lang/String;Ljava/lang/String;Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver;)V
 	public fun invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;
 }
 
@@ -423,6 +425,19 @@ public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryQue
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryKind;
 	public static fun values ()[Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryKind;
+}
+
+public abstract interface class io/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver {
+	public static final field Companion Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver$Companion;
+	public fun observeQuery (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver$Companion {
+	public final fun getNOOP ()Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver;
+}
+
+public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver$DefaultImpls {
+	public static fun observeQuery (Lio/clroot/hibernate/reactive/repository/runtime/RepositoryQueryObserver;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/clroot/hibernate/reactive/repository/runtime/RepositoryQueryReturnType : java/lang/Enum {
